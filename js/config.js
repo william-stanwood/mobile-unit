@@ -1,0 +1,50 @@
+// Everything you might want to tweak lives here.
+const params = new URLSearchParams(location.search);
+
+export const CONFIG = {
+  unitId: '2893',
+
+  // COCO-SSD settings. 'lite_mobilenet_v2' is the fastest base model.
+  detector: {
+    base: 'lite_mobilenet_v2',
+    minScore: 0.45,
+    maxBoxes: 12,
+    inputWidth: 416, // frames are downscaled to this width before detection
+  },
+
+  confirmHits: 5,      // detections in a row before a track gets an ID
+  trackTimeoutMs: 900, // drop a track after this long unseen
+  recentReads: 6,      // thumbnails kept in the RECENT READS strip
+
+  units: params.get('units') === 'metric' ? 'metric' : 'imperial',
+
+  // Weather is the one thing that talks to a server (Open-Meteo, coarse
+  // location rounded to ~10 km). Off unless the page is opened with ?weather
+  weather: params.has('weather'),
+
+  // Approximate field of view of the camera along the long edge of the video,
+  // used to place the sun marker. Phones vary between about 60 and 75 degrees.
+  cameraFovLong: 65,
+
+  // The car the phone rides in. Host "identification" is theatre: the app
+  // confirms these features one by one while the camera looks at the cabin.
+  // Edit this to match your own car.
+  host: {
+    name: 'DODGE CHALLENGER',
+    trim: 'GT AWD',
+    body: '2-DOOR MUSCLE COUPE',
+    paint: 'RED', // must be a colour name from analyze.js (RED, BLUE, GRAY...)
+    engine: '3.6L V6 // 303 HP',
+    drive: 'AWD // 8-SPD AUTO',
+    features: [
+      { label: 'HOOD // RED PAINT', cue: 'hood' },
+      { label: 'MIRROR CAP // BODY COLOR', cue: 'cabin' },
+      { label: 'LONG DOOR // 2-DOOR COUPE', cue: 'cabin' },
+      { label: 'REAR BENCH // 5-SEAT', cue: 'cabin' },
+      { label: 'CENTER STACK // TOUCHSCREEN', cue: 'display' },
+      { label: 'PISTOL-GRIP 8-SPD SHIFTER', cue: 'cabin' },
+      { label: 'TWIN-POD CLUSTER // 7" TFT', cue: 'cabin' },
+      { label: 'DODGE WHEEL BADGE', cue: 'cabin' },
+    ],
+  },
+};

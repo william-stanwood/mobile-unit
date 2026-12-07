@@ -1,0 +1,405 @@
+import { CONFIG } from './config.js';
+import { startCamera, startClip } from './camera.js';
+import { loadDetector } from './detector.js';
+import { Frame, analyzeScene, boxColour } from './analyze.js';
+import { Tracker } from './tracker.js';
+import { HostId } from './host.js';
+import { Sensors } from './sensors.js';
+import { sunPosition, msUntilSunset, compass } from './sun.js';
+import { Hud } from './hud.js';
+import { Panels } from './panels.js';
+
+const $ = (s) => document.querySelector(s);
+const RAD = Math.PI / 180;
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+
+const video = $('#feed');
+const frame = new Frame(CONFIG.detector.inputWidth);
+const host = new HostId(CONFIG.host);
+const sensors = new Sensors(CONFIG);
+const panels = new Panels(CONFIG);
+const hud = new Hud($('#hud'), video);
+const tracker = new Tracker(CONFIG, onConfirm);
+
+const state = { interior: false, interiorScore: 0, hoodColour: null, scene: null, mode: 'AUTO' };
+const cues = new Map();
+let detector = null;
+let source = null;
+let detInterval = 0; // ms between detection passes (EMA)
+let sun = null;
+let sunset = { at: null, checked: 0 };
+
+// ?debug exposes internals in the console as window.MU
+if (new URLSearchParams(location.search).has('debug')) window.MU = { state, tracker, host, cues, sensors };
+
+// ---------------------------------------------------------------- boot
+
+function log(msg, cls = '') {
+  const li = document.createElement('li');
+  li.textContent = msg;
+  li.className = cls;
+  $('#boot-log').append(li);
+}
+
+log(`MOBILE UNIT ${CONFIG.unitId} // BOOT`);
+if (!isSecureContext) log('WARNING // PAGE IS NOT HTTPS - CAMERA WILL BE BLOCKED', 'bad');
+log('LOADING DETECTOR // COCO-SSD...');
+const detectorReady = loadDetector(CONFIG.detector.base)
+  .then((d) => {
+    detector = d;
+    log(`DETECTOR ONLINE // ${d.backend}`, 'ok');
+  })
+  .catch((e) => {
+    console.warn(e);
+    log(`DETECTOR OFFLINE // ${String(e.message || e).toUpperCase()}`, 'bad');
+  });
+
+$('#engage').addEventListener('click', () => engage(() => startCamera(video)));
+$('#clip').addEventListener('change', (e) => {
+  const f = e.target.files[0];
+  if (f) engage(() => startClip(video, f));
+});
+
+let engaged = false;
+let wakeLock = null;
+
+async function engage(open) {
+  if (engaged) return;
+  sensors.requestOrientation(); // first, while we still hold the tap gesture
+  sensors.startGeo();
+  log('OPENING CAMERA...');
+  try {
+    source = await open();
+  } catch (e) {
+    log(`CAMERA FAULT // ${String(e.message || e.name).toUpperCase()}`, 'bad');
+    return;
+  }
+  engaged = true;
+  log(`FEED LIVE // ${source.label}`, 'ok');
+  keepAwake();
+  await detectorReady;
+
+  document.body.classList.add('live');
+  measureSafe();
+  addEventListener('resize', measureSafe);
+  requestAnimationFrame(render);
+  detectLoop();
+  setInterval(slowTick, 250);
+}
+
+// Double-tap the feed to cycle the scene mode when the heuristics guess wrong.
+const MODES = ['AUTO', 'CABIN', 'STREET'];
+let lastTap = 0;
+$('#stage').addEventListener('pointerup', (e) => {
+  if (!engaged || e.target.closest('#bottom, #topbar')) return;
+  if (e.timeStamp - lastTap < 350) {
+    state.mode = MODES[(MODES.indexOf(state.mode) + 1) % MODES.length];
+    lastTap = 0;
+    if (state.scene) updateSceneCues(state.scene);
+  } else {
+    lastTap = e.timeStamp;
+  }
+});
+
+function keepAwake() {
+  navigator.wakeLock?.request('screen').then((l) => (wakeLock = l)).catch(() => {});
+}
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden && engaged && (!wakeLock || wakeLock.released)) keepAwake();
+});
+
+function measureSafe() {
+  const top = $('#topbar').getBoundingClientRect().bottom;
+  const bottom = innerHeight - $('#bottom').getBoundingClientRect().top;
+  hud.setSafe(top, bottom);
+}
+
+// ---------------------------------------------------------------- detection
+
+const nextFrame = () => new Promise((r) => requestAnimationFrame(r));
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+async function detectLoop() {
+  let last = performance.now();
+  let lastScene = 0;
+  for (;;) {
+    await nextFrame();
+    if (document.hidden || video.readyState < 2) continue;
+    if (!frame.capture(video)) continue;
+    const now = performance.now();
+
+    if (detector) {
+      let dets = [];
+      try {
+        dets = await detector.detect(frame.canvas, CONFIG.detector.maxBoxes, CONFIG.detector.minScore);
+      } catch (e) {
+        console.warn(e);
+      }
+      for (const d of dets) if (d.kind === 'veh') d.colour = boxColour(frame, d.box);
+      const t = performance.now();
+      const gap = Math.max(1, t - last);
+      last = t;
+      detInterval = detInterval ? detInterval * 0.9 + gap * 0.1 : gap;
+      tracker.update(dets, now, detInterval);
+    } else {
+      await sleep(150); // scene cues only, no need to spin
+    }
+
+    if (now - lastScene > 600) {
+      lastScene = now;
+      state.scene = analyzeScene(frame, hud.visibleRegion());
+      updateSceneCues(state.scene);
+    }
+  }
+}
+
+function onConfirm(t) {
+  if (t.kind === 'veh') panels.addRead(t, thumbnail(t.box));
+}
+
+// Crop the tracked box out of the full-resolution frame. Kept in memory only.
+const thumbCanvas = Object.assign(document.createElement('canvas'), { width: 128, height: 80 });
+function thumbnail(box) {
+  const vw = video.videoWidth;
+  const vh = video.videoHeight;
+  const ar = thumbCanvas.width / thumbCanvas.height;
+  let w = box[2] * vw * 1.1;
+  let h = box[3] * vh * 1.1;
+  const cx = (box[0] + box[2] / 2) * vw;
+  const cy = (box[1] + box[3] / 2) * vh;
+  if (w / h > ar) h = w / ar;
+  else w = h * ar;
+  if (w > vw) { w = vw; h = w / ar; }
+  if (h > vh) { h = vh; w = h * ar; }
+  const x = clamp(cx - w / 2, 0, vw - w);
+  const y = clamp(cy - h / 2, 0, vh - h);
+  thumbCanvas.getContext('2d').drawImage(video, x, y, w, h, 0, 0, thumbCanvas.width, thumbCanvas.height);
+  return thumbCanvas.toDataURL('image/jpeg', 0.72);
+}
+
+// ---------------------------------------------------------------- scene cues
+
+// A cue fades in after it has been seen a few times in a row and out after
+// it has been missing for a while, so labels do not flicker.
+function setCue(key, present, pos, make) {
+  let c = cues.get(key);
+  if (!c) {
+    c = { key, s: 0, x: pos?.x ?? 0.5, y: pos?.y ?? 0.5, visible: false };
+    cues.set(key, c);
+  }
+  c.s += ((present ? 1 : 0) - c.s) * 0.4;
+  if (pos) {
+    c.x += (pos.x - c.x) * 0.4;
+    c.y += (pos.y - c.y) * 0.4;
+  }
+  const now = performance.now();
+  if (present) {
+    Object.assign(c, make());
+    c.lastSeen = now;
+  }
+  if (!c.visible && c.s > 0.55) {
+    c.visible = true;
+    if (!c.hiddenAt || now - c.hiddenAt > 3000) c.born = now; // re-type only after a real absence
+  } else if (c.visible && c.s < 0.25) {
+    c.visible = false;
+    c.hiddenAt = now;
+  }
+}
+
+function isWinter() {
+  const m = new Date().getMonth(); // 0 = Jan
+  const north = (sensors.geo?.lat ?? 1) >= 0;
+  const winterN = m >= 10 || m <= 2;
+  return north ? winterN : !winterN && m >= 4 && m <= 8;
+}
+
+function updateSceneCues(sc) {
+  const vehicles = tracker.tracks.some((t) => t.kind === 'veh' && t.id != null);
+  state.interiorScore += ((sc.interior && !vehicles ? 1 : 0) - state.interiorScore) * 0.35;
+  const auto = state.interiorScore > 0.6;
+  const interior = (state.interior = state.mode === 'AUTO' ? auto : state.mode === 'CABIN');
+  state.hoodColour = !interior && sc.hood ? sc.hood.colour : null;
+  const winter = isWinter();
+  const out = !interior;
+
+  setCue('sky', out && !!sc.sky, sc.sky, () => {
+    const oc = sc.sky.overcast > 0.6;
+    const rows = oc
+      ? [['COVER', `OVERCAST ${Math.round(sc.sky.overcast * 100)}%`], ['LIGHT', 'DIFFUSE // NO SHADOWS']]
+      : [['COVER', `${Math.round(sc.sky.overcast * 100)}%`], ['LIGHT', 'DIRECT']];
+    if (sun && sun.elevation > -0.833) rows.push(['SUN', `${sun.elevation.toFixed(1)}° ${compass(sun.azimuth)}`]);
+    return { theme: 'sky', title: oc ? 'SKY // CLOUD DECK' : 'SKY // CLEAR', rows };
+  });
+
+  setCue('grass', out && !!sc.grass, sc.grass, () => ({
+    theme: 'green',
+    title: 'NATURE // TURFGRASS',
+    rows: winter ? [['TYPE', 'COOL-SEASON'], ['STATE', 'STILL GREEN']] : [['TYPE', 'LAWN'], ['STATE', 'ACTIVE GROWTH']],
+  }));
+
+  setCue('foliage', out && !!sc.foliage, sc.foliage, () =>
+    winter
+      ? { theme: 'green', title: 'NATURE // CONIFER', rows: [['STATE', 'EVERGREEN']] }
+      : { theme: 'green', title: 'NATURE // CANOPY', rows: [['STATE', 'LEAF-ON']] },
+  );
+
+  setCue('branches', out && winter && !!sc.branches, sc.branches, () => ({
+    theme: 'green',
+    title: 'NATURE // DECIDUOUS',
+    rows: [['CROWN', 'VASE-FORM // LEAF-OFF'], ['SEASON', 'WINTER DORMANCY']],
+  }));
+
+  setCue('hood', out && !!sc.hood, sc.hood, () => ({
+    theme: 'red',
+    title: 'HOST // HOOD',
+    marker: 'reticle',
+    leader: true,
+    rows: [['PAINT', sc.hood.colour], ['MATCH', sc.hood.colour === CONFIG.host.paint ? 'PROFILE' : 'CHECKING']],
+  }));
+}
+
+// Where the sun is in the picture, from GPS + compass + tilt. Portrait only.
+function sunInView() {
+  if (!sun || sun.elevation < -1 || sensors.heading == null || sensors.beta == null) return null;
+  const vw = video.videoWidth;
+  const vh = video.videoHeight;
+  if (!vw || vw > vh) return null;
+  const tl = Math.tan((CONFIG.cameraFovLong * RAD) / 2);
+  const tanH = (tl * vw) / vh;
+  const rel = ((sun.azimuth - sensors.heading + 540) % 360) - 180;
+  const de = sun.elevation - (sensors.beta - 90);
+  if (Math.abs(rel) > 75 || Math.abs(de) > 75) return null;
+  const x = 0.5 + Math.tan(rel * RAD) / (2 * tanH);
+  const y = 0.5 - Math.tan(de * RAD) / (2 * tl);
+  return x >= 0 && x <= 1 && y >= 0 && y <= 1 ? { x, y } : null;
+}
+
+// ---------------------------------------------------------------- slow tick (4 Hz)
+
+let lastSlow = performance.now();
+
+function slowTick() {
+  const now = performance.now();
+  const dt = (now - lastSlow) / 1000;
+  lastSlow = now;
+
+  // Sun
+  if (sensors.geo) {
+    const d = new Date();
+    sun = sunPosition(d, sensors.geo.lat, sensors.geo.lon);
+    if (Date.now() - sunset.checked > 60000) {
+      const ms = msUntilSunset(d, sensors.geo.lat, sensors.geo.lon);
+      sunset = { at: ms == null ? null : Date.now() + ms, checked: Date.now() };
+    }
+  }
+  const sp = !state.interior && sunInView();
+  setCue('sun', !!sp, sp, () => ({
+    theme: 'sky',
+    title: 'SKY // SUN',
+    marker: 'reticle',
+    leader: true,
+    rows: [
+      ['ELEV', `${sun.elevation.toFixed(1)}°`],
+      ['AZ', `${Math.round(sun.azimuth)}° ${compass(sun.azimuth)}`],
+      ['STATE', state.scene?.sky?.overcast > 0.6 ? 'BEHIND CLOUD DECK' : 'DIRECT'],
+    ],
+  }));
+
+  // Host vehicle
+  const display = tracker.tracks.some((t) => t.kind === 'host' && t.short === 'DISPLAY' && t.id != null);
+  host.update(dt, now, { interior: state.interior, hoodColour: state.hoodColour, display });
+  const hostMoving = (sensors.speed ?? 0) > 1.5;
+
+  // Status bar
+  const tracks = tracker.tracks;
+  const natureCues = ['grass', 'foliage', 'branches'].filter((k) => cues.get(k)?.visible).length;
+  panels.status({
+    cam: `${device()} // ${source.label} // DET ${detector ? `${Math.round(1000 / (detInterval || 1000))}FPS ${detector.backend}` : 'OFFLINE'}`,
+    nav: navLine(hostMoving),
+    env: envLine(),
+    sun: sunLine(),
+    veh: tracker.counters.veh,
+    moving: tracks.filter((t) => t.kind === 'veh' && t.id != null && t.moving).length,
+    plates: tracker.counters.veh,
+    nature: natureCues + tracks.filter((t) => t.kind === 'bio' && t.id != null).length,
+    ident: tracker.identified,
+  });
+  panels.host(host, hostMoving);
+  panels.renderReads();
+}
+
+function device() {
+  const ua = navigator.userAgent;
+  if (/iPhone/.test(ua)) return 'IPHONE';
+  if (/iPad/.test(ua)) return 'IPAD';
+  if (/Android/.test(ua)) return 'ANDROID';
+  return 'DESKTOP';
+}
+
+function navLine(moving) {
+  if (!sensors.geo) return `GPS ${sensors.geoErr || 'ACQUIRING...'}`;
+  const metric = CONFIG.units === 'metric';
+  const v = sensors.speed ?? 0;
+  const spd = metric ? `${Math.round(v * 3.6)} KM/H` : `${Math.round(v * 2.237)} MPH`;
+  let s = `GPS LOCK ±${Math.round(sensors.geo.acc)} M // ${spd} // ${moving ? 'MOVING' : 'STATIONARY'}`;
+  if (sensors.heading != null) s += ` // HDG ${Math.round(sensors.heading)}° ${compass(sensors.heading)}`;
+  return s;
+}
+
+function envLine() {
+  let scene = state.scene ? (state.interior ? 'CABIN' : 'EXTERIOR') : '---';
+  if (state.mode !== 'AUTO') scene += ' (MANUAL)';
+  const w = sensors.wx;
+  if (w) {
+    const rain = w.rain != null ? ` // RAIN ${w.rain}% TODAY` : '';
+    return `${w.temp}°${w.unit} // ${w.sky}${rain}`;
+  }
+  return `WX LINK ${CONFIG.weather ? 'PENDING' : 'OFF'} // SCENE ${scene}`;
+}
+
+function sunLine() {
+  if (!sun) return 'POSITION UNKNOWN // NO FIX';
+  const head = `${sun.elevation.toFixed(1)}° ${compass(sun.azimuth)}`;
+  if (sunset.at == null) return `${head} // BELOW HORIZON`;
+  const s = Math.max(0, Math.floor((sunset.at - Date.now()) / 1000));
+  const hms = `${Math.floor(s / 3600)}:${String(Math.floor((s % 3600) / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`;
+  return `${head} // DAYLIGHT LEFT ${hms}`;
+}
+
+// ---------------------------------------------------------------- render (every frame)
+
+let lastFrame = performance.now();
+
+function render(now) {
+  const dt = Math.min(0.1, (now - lastFrame) / 1000);
+  lastFrame = now;
+  panels.tick();
+
+  const visibleCues = [];
+  for (const c of cues.values()) {
+    if (!c.visible || !c.title) continue;
+    visibleCues.push({ ...c, alpha: clamp((c.s - 0.2) / 0.4, 0, 1) });
+  }
+
+  const centre = [];
+  if (state.interior) {
+    if (host.locked) {
+      centre.push({
+        theme: 'red',
+        title: `HOST // ${CONFIG.host.name}`,
+        rows: [['TRIM', CONFIG.host.trim], ['MATCH', 'CONFIRMED']],
+        born: host.lockedAt,
+      });
+    } else if (host.scanning) {
+      centre.push({
+        theme: 'red',
+        title: 'HOST // CABIN SCAN',
+        rows: [['TARGET', host.scanning.label], ['STATE', 'ACQUIRING']],
+        born: host.scanSince,
+      });
+    }
+  }
+
+  hud.draw({ tracks: tracker.tracks, cues: visibleCues, centre, host, interval: detInterval }, now, dt);
+  requestAnimationFrame(render);
+}

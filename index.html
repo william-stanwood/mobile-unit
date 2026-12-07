@@ -1,0 +1,68 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+  <meta name="theme-color" content="#000000">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <title>Mobile Unit</title>
+  <link rel="stylesheet" href="css/hud.css">
+  <!-- On-device detector. Loaded from a CDN; the camera feed itself never leaves the phone. -->
+  <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.22.0/dist/tf.min.js" defer></script>
+  <script src="https://cdn.jsdelivr.net/npm/@tensorflow-models/coco-ssd@2.2.3/dist/coco-ssd.min.js" defer></script>
+  <script src="js/main.js" type="module"></script>
+</head>
+<body>
+  <main id="stage">
+    <video id="feed" playsinline muted autoplay></video>
+    <canvas id="hud"></canvas>
+    <div id="fx" aria-hidden="true"></div>
+
+    <header id="topbar">
+      <div class="tb-left">
+        <div class="tb-title">OBS // MOBILE UNIT <span id="unit"></span></div>
+        <div id="tb-time">----</div>
+        <div><span class="k">CAM</span><span id="tb-cam">---</span></div>
+        <div><span class="k">NAV</span><span id="tb-nav">---</span></div>
+        <div><span class="k">ENV</span><span id="tb-env">---</span></div>
+        <div><span class="k">SUN</span><span id="tb-sun">---</span></div>
+      </div>
+      <div class="tb-right">
+        <div class="rec"><i></i>REC // LIVE</div>
+        <div>VEH <b id="c-veh">000</b> MOVING <b id="c-moving">00</b></div>
+        <div>PLATES <b id="c-plates">00</b> NATURE <b id="c-nature">00</b></div>
+        <div>IDENTIFIED <b id="c-ident">00</b></div>
+        <div id="tb-host" class="amber">HOST // ID PENDING</div>
+      </div>
+      <div class="scanbar"><i></i></div>
+    </header>
+
+    <footer id="bottom">
+      <section id="host-panel">
+        <h2><span class="red">HOST VEHICLE</span><span id="host-state" class="amber">ID IN PROGRESS</span></h2>
+        <ol id="host-log"></ol>
+        <div class="match"><span class="k">MATCH</span><span id="host-match">SCANNING...</span></div>
+        <div class="conf"><div class="bar"><i id="host-bar"></i></div><span id="host-conf">CONF 0.00</span></div>
+        <div id="host-profile" hidden></div>
+      </section>
+      <section id="reads-panel">
+        <h2><span>RECENT READS</span><span class="dim">PLATES MASKED</span></h2>
+        <div id="reads"></div>
+      </section>
+    </footer>
+  </main>
+
+  <div id="boot">
+    <div class="boot-inner">
+      <p class="boot-kicker">OBS // FIELD SYSTEM</p>
+      <h1>MOBILE UNIT</h1>
+      <ol id="boot-log"></ol>
+      <button id="engage" type="button">ENGAGE CAMERA</button>
+      <label class="clip">LOAD A CLIP INSTEAD<input id="clip" type="file" accept="video/*"></label>
+      <p class="fine">Detection runs on this device. Nothing is uploaded or stored.
+        Licence plates are never read and are always shown masked.</p>
+    </div>
+  </div>
+</body>
+</html>
