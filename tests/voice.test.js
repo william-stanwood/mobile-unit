@@ -234,6 +234,55 @@ function spyAudio() {
   P.createStereoPanner = function () { const n = pan.call(this); AUDIO.pan.push(n); return n; };
 }
 
+// Notes how many beeps had played when each line was spoken.
+function markBeeps() {
+  const speak = speechSynthesis.speak;
+  speechSynthesis.speak = (u) => { speak(u); SPOKEN.at(-1).beeps = AUDIO.pan.map((p) => p.pan.value); };
+}
+
+test('?earcheck: "Left ear" then beeps on the left, "Right ear" then beeps on the right; the ear rig does it once, before training', async () => {
+  const init = [stubSpeech, spyAudio, markBeeps].map(String).join(';') + ';stubSpeech(); spyAudio(); markBeeps()';
+  const app = await openApp({ dets: [], query: 'earcheck', init });
+  try {
+    await app.engage();
+    await app.page.waitForFunction(() => /EAR CHECK/.test(document.querySelector('#boot-log').textContent), null, { timeout: 15000 });
+    const r = await app.page.evaluate(() => ({
+      said: SPOKEN.filter((u) => /ear$/.test(u.text)).map((u) => [u.text, u.beeps]),
+      beeps: AUDIO.pan.map((p) => p.pan.value),
+      saved: localStorage.getItem('mu-earcheck'),
+    }));
+    assert.deepEqual(r.said, [['Left ear', []], ['Right ear', [-1, -1]]], 'each side named before its beeps');
+    assert.deepEqual(r.beeps, [-1, -1, 1, 1]);
+    assert.equal(r.saved, '1');
+    assert.deepEqual(app.errors, []);
+  } finally {
+    await app.close();
+  }
+
+  // The ear rig, first start: the check, and only then the spoken training.
+  // Its second start (remembered): no check.
+  for (const before of [null, '1']) {
+    const pre = before ? `localStorage.setItem('mu-earcheck', '${before}');` : '';
+    // Cloud-only recognition: the spotter, so a first start trains it.
+    const earInit = pre + [stubSpeech, spyAudio, markBeeps].map(String).join(';') + ';stubSpeech({ recognition: "cloud-only" }); spyAudio(); markBeeps()';
+    const ear = await openApp({ query: 'rig=ear', audio: trainingTrack(), init: earInit });
+    try {
+      await ear.page.waitForFunction(() => SPOKEN.some((u) => /^Say flag/.test(u.text)), null, { timeout: 60000 });
+      const said = await ear.page.evaluate(() => SPOKEN.map((u) => u.text));
+      if (before) {
+        assert.ok(!said.includes('Left ear'), 'asked only once');
+      } else {
+        const first = said.findIndex((t) => /^Say /.test(t));
+        assert.ok(said.indexOf('Right ear') >= 0 && said.indexOf('Right ear') < first, said.join(' | '));
+      }
+      await ear.page.keyboard.press('Escape');
+      assert.deepEqual(ear.errors, []);
+    } finally {
+      await ear.close();
+    }
+  }
+});
+
 test('?cue: a tone panned to the side of the callout plays with it; none without ?cue', async () => {
   for (const query of ['voice&cue', 'voice']) {
     const app = await openApp({ dets: [CAR], query, init: [stubSpeech.toString(), spyAudio.toString(), 'stubSpeech(); spyAudio()'].join(';') });

@@ -80,6 +80,9 @@ export const CONFIG = {
     callouts: params.has('voice') || localStorage.getItem('mu-voice') === '1',
     listen: params.has('listen'),
     cue: params.has('cue'), // a panned tone before each callout (js/voice.js Cue)
+    // ?earcheck: say "left ear" and beep on the left, then the right, at start.
+    // The ear rig does it by itself on its first start (main.js earCheck).
+    earcheck: params.has('earcheck'),
     lang: navigator.language || 'en-US',
   },
   display: {

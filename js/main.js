@@ -31,6 +31,10 @@ const plates = new Plates();
 const voice = new Voice();
 voice.on = CONFIG.voice.callouts;
 const cue = CONFIG.voice.cue ? new Cue() : null;
+// Which speaker is which: asked for, or the ear rig's first start.
+const EARCHECK_KEY = 'mu-earcheck';
+const wantEarCheck = CONFIG.voice.earcheck || (CONFIG.rig === 'ear' && !localStorage.getItem(EARCHECK_KEY));
+const earCue = wantEarCheck ? cue ?? new Cue() : null;
 const listener = new Listener(CONFIG.voice.lang, onVoiceCommand, onListenState);
 
 const state = { interior: false, interiorScore: 0, hoodColour: null, scene: null, mode: 'AUTO', covered: false };
@@ -209,8 +213,11 @@ async function engage(open) {
   if (!started) {
     started = true;
     cue?.prime(); // while we hold the tap
+    earCue?.prime();
     voice.say('Mobile unit online', { force: !!voice.on }); // iOS only speaks after a first call from a tap
-    if (CONFIG.voice.listen) startListening();
+    // The ear check first, so its words don't land in a voice training.
+    const checked = earCue ? earCheck() : null;
+    if (CONFIG.voice.listen) checked ? checked.then(startListening) : startListening();
     sensors.startGeo();
   }
   if (!camFaulted) log('OPENING CAMERA...');
@@ -802,6 +809,23 @@ function setVoice(on) {
 
 // Starts listening; without on-device recognition and before any training,
 // this starts the training instead.
+// Left, then right: "Left ear" and two beeps panned hard left, the same on the
+// right. A beep in the wrong ear means the speaker wires are swapped (the
+// low-profile frame's build, BUILD_2L test L3); silence on one side, a loose
+// wire or a dead speaker. Remembered, so the ear rig asks only once.
+async function earCheck() {
+  for (const [side, pan] of [['Left', -1], ['Right', 1]]) {
+    await voice.speakAndWait(`${side} ear`);
+    for (let i = 0; i < 2; i++) {
+      earCue.play(pan);
+      await sleep(250);
+    }
+    await sleep(400);
+  }
+  localStorage.setItem(EARCHECK_KEY, '1');
+  log('EAR CHECK // LEFT THEN RIGHT', 'ok');
+}
+
 async function startListening() {
   const r = await listener.start();
   if (r === 'untrained') return trainVoice({ missingOnly: listener.missing.length > 0 });
