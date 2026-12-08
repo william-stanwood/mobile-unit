@@ -24,7 +24,46 @@ export function callout(t) {
   const what = SPOKEN[t.short] || String(t.cls || t.short).toLowerCase();
   const x = t.box[0] + t.box[2] / 2;
   const where = x < 0.35 ? 'left' : x > 0.65 ? 'right' : 'ahead';
-  return { text: `${what}, ${where}`, key: `${t.kind}:${where}` };
+  // pan: -1 (left ear) .. 1 (right ear), for the cue tone (Cue below).
+  const pan = Math.round(Math.max(-1, Math.min(1, (x - 0.5) * 2.5)) * 100) / 100;
+  return { text: `${what}, ${where}`, key: `${t.kind}:${where}`, pan, kind: t.kind };
+}
+
+// ?cue: a short tone just before a callout, panned to where the thing is, so
+// on glasses with a speaker at each ear (?rig=ear) you hear which side before
+// the words. Lower for vehicles, higher for pedestrians. Web Audio, made on
+// the device; nothing is recorded.
+export class Cue {
+  constructor() {
+    this.ctx = null;
+  }
+
+  // Create the audio context from a tap (phones only allow sound after one).
+  prime() {
+    const AC = globalThis.AudioContext || globalThis.webkitAudioContext;
+    if (!AC) return false;
+    this.ctx ??= new AC();
+    if (this.ctx.state === 'suspended') this.ctx.resume().catch(() => {});
+    return true;
+  }
+
+  play(pan, kind = 'veh') {
+    if (!this.prime()) return false;
+    const c = this.ctx;
+    const t = c.currentTime;
+    const osc = c.createOscillator();
+    osc.frequency.value = kind === 'ped' ? 990 : 660;
+    const g = c.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(0.25, t + 0.01);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.09);
+    const p = c.createStereoPanner();
+    p.pan.value = pan;
+    osc.connect(g).connect(p).connect(c.destination);
+    osc.start(t);
+    osc.stop(t + 0.1);
+    return true;
+  }
 }
 
 // The answer to "status": counts, then the nearest vehicle or pedestrian with

@@ -12,7 +12,7 @@ const params = new URLSearchParams(location.search);
 // its time on detection.
 const RIGS = {
   pi: { hud: '', panel: '', hudscale: '2', detfps: 'auto', imu: 'serial', autostart: '', native: '' },
-  ear: { voice: '', listen: '', autostart: '', native: '', detfps: 'auto', nodraw: '' },
+  ear: { voice: '', listen: '', cue: '', autostart: '', native: '', detfps: 'auto', nodraw: '' },
 };
 for (const [k, v] of Object.entries(RIGS[params.get('rig')] || {})) if (!params.has(k)) params.set(k, v);
 
@@ -79,6 +79,7 @@ export const CONFIG = {
   voice: {
     callouts: params.has('voice') || localStorage.getItem('mu-voice') === '1',
     listen: params.has('listen'),
+    cue: params.has('cue'), // a panned tone before each callout (js/voice.js Cue)
     lang: navigator.language || 'en-US',
   },
   display: {

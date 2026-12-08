@@ -51,8 +51,8 @@ test('voice: parser and callouts', async () => {
   // Long chatter nearby is not a command, even with a command word in it.
   assert.equal(parseCommand('did you see the flag on that building over there'), null);
   assert.equal(parseCommand('hello there'), null);
-  assert.deepEqual(callout({ kind: 'veh', short: 'CAR', box: [0.05, 0.4, 0.2, 0.1] }), { text: 'car, left', key: 'veh:left' });
-  assert.deepEqual(callout({ kind: 'ped', short: 'PED', box: [0.4, 0.4, 0.1, 0.3] }), { text: 'pedestrian, ahead', key: 'ped:ahead' });
+  assert.deepEqual(callout({ kind: 'veh', short: 'CAR', box: [0.05, 0.4, 0.2, 0.1] }), { text: 'car, left', key: 'veh:left', pan: -0.87, kind: 'veh' });
+  assert.deepEqual(callout({ kind: 'ped', short: 'PED', box: [0.4, 0.4, 0.1, 0.3] }), { text: 'pedestrian, ahead', key: 'ped:ahead', pan: -0.12, kind: 'ped' });
   assert.equal(callout({ kind: 'bio', short: 'TREE', box: [0, 0, 1, 1] }), null);
 });
 
@@ -221,6 +221,39 @@ test('?rig=ear: camera off at start, then on, then pulled and back: each is spok
     assert.deepEqual(app.errors, []);
   } finally {
     await app.close();
+  }
+});
+
+// Records the Web Audio graph the page builds: oscillators and stereo panners.
+function spyAudio() {
+  window.AUDIO = { osc: [], pan: [] };
+  const P = AudioContext.prototype;
+  const osc = P.createOscillator;
+  const pan = P.createStereoPanner;
+  P.createOscillator = function () { const n = osc.call(this); AUDIO.osc.push(n); return n; };
+  P.createStereoPanner = function () { const n = pan.call(this); AUDIO.pan.push(n); return n; };
+}
+
+test('?cue: a tone panned to the side of the callout plays with it; none without ?cue', async () => {
+  for (const query of ['voice&cue', 'voice']) {
+    const app = await openApp({ dets: [CAR], query, init: [stubSpeech.toString(), spyAudio.toString(), 'stubSpeech(); spyAudio()'].join(';') });
+    try {
+      await app.engage();
+      await app.page.waitForFunction(() => SPOKEN.some((u) => u.text === 'car, left'));
+      await app.page.waitForTimeout(200);
+      const a = await app.page.evaluate(() => ({ pans: AUDIO.pan.map((p) => p.pan.value), freqs: AUDIO.osc.map((o) => o.frequency.value) }));
+      if (query === 'voice') {
+        assert.deepEqual(a, { pans: [], freqs: [] }, 'no tone without ?cue');
+      } else {
+        // The car's box centre is at x = 0.225: left of centre.
+        assert.equal(a.pans.length, 1, 'one tone for one callout');
+        assert.ok(Math.abs(a.pans[0] - -0.69) < 0.01, `pan ${a.pans[0]}`);
+        assert.deepEqual(a.freqs, [660], 'vehicle tone');
+      }
+      assert.deepEqual(app.errors, []);
+    } finally {
+      await app.close();
+    }
   }
 });
 

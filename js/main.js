@@ -10,7 +10,7 @@ import { sunPosition, msUntilSunset, compass } from './sun.js';
 import { Hud } from './hud.js';
 import { Panels } from './panels.js';
 import { Plates, maskPlates } from './plates.js';
-import { Voice, Listener, callout, report, timeLine, batteryLine, headingLine, recentLine } from './voice.js';
+import { Voice, Listener, Cue, callout, report, timeLine, batteryLine, headingLine, recentLine } from './voice.js';
 import { SerialImu, imuAxes } from './imu.js';
 import { RateGovernor } from './governor.js';
 import { selfTest } from './selftest.js';
@@ -29,6 +29,7 @@ const tracker = new Tracker(CONFIG, onConfirm);
 const plates = new Plates();
 const voice = new Voice();
 voice.on = CONFIG.voice.callouts;
+const cue = CONFIG.voice.cue ? new Cue() : null;
 const listener = new Listener(CONFIG.voice.lang, onVoiceCommand, onListenState);
 
 const state = { interior: false, interiorScore: 0, hoodColour: null, scene: null, mode: 'AUTO' };
@@ -197,6 +198,7 @@ async function engage(open) {
   if (CONFIG.display.imu === 'serial') startImu();
   if (!started) {
     started = true;
+    cue?.prime(); // while we hold the tap
     voice.say('Mobile unit online', { force: !!voice.on }); // iOS only speaks after a first call from a tap
     if (CONFIG.voice.listen) startListening();
     sensors.startGeo();
@@ -749,7 +751,7 @@ function toast(msg, ms = 1600) {
 function onConfirm(t) {
   if (t.kind === 'veh') panels.addRead(t, thumbnail(t.box));
   const c = callout(t);
-  if (c) voice.say(c.text, { key: c.key, gap: 6000 });
+  if (c && voice.say(c.text, { key: c.key, gap: 6000 })) cue?.play(c.pan, c.kind);
 }
 
 // ---------------------------------------------------------------- voice
