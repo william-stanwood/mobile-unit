@@ -183,7 +183,104 @@ async function fetchWithProgress(url, onProgress) {
   return buf.subarray(0, got);
 }
 
+// ?native: the model runs in tools/native_detect.py on this same machine,
+// reached through the page's own server (tools/serve.mjs --native), several
+// times faster than WebAssembly on the same CPU. The page sends it the
+// shrunk 416 x 416 frame and gets back the model output for the anchors
+// that scored above the floor. Falls back to
+// the browser if it isn't running.
+async function probeNative(log) {
+  try {
+    const r = await fetch('detect', { cache: 'no-store' });
+    const info = r.ok ? await r.json() : null;
+    if (info?.ok) return info;
+  } catch {}
+  log?.('NATIVE DETECTOR NOT RUNNING // IN-BROWSER', 'bad');
+  return null;
+}
+
+function mapClasses(names) {
+  const classes = [];
+  for (const [i, label] of Object.entries(names)) {
+    if (OIV7_MAP[label]) classes.push({ index: Number(i), label, ...OIV7_MAP[label] });
+  }
+  return classes;
+}
+
+// Draws source into the square model input, letterboxed on grey, and returns
+// its pixels and where the picture landed.
+function letterbox(ctx, size, source) {
+  const w = source.width;
+  const h = source.height;
+  const scale = Math.min(size / w, size / h);
+  const dw = Math.round(w * scale);
+  const dh = Math.round(h * scale);
+  const padX = Math.floor((size - dw) / 2);
+  const padY = Math.floor((size - dh) / 2);
+  ctx.fillStyle = 'rgb(114,114,114)';
+  ctx.fillRect(0, 0, size, size);
+  ctx.drawImage(source, 0, 0, w, h, padX, padY, dw, dh);
+  return { px: ctx.getImageData(0, 0, size, size).data, geo: { size, scale, padX, padY, w, h } };
+}
+
+async function loadNative(cfg, info, log) {
+  const names = await fetch(cfg.names).then((r) => r.json());
+  const classes = mapClasses(names);
+  const size = cfg.size;
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = size;
+  const ctx = canvas.getContext('2d', { willReadFrequently: true });
+  let failing = false;
+  // Only the picture's rows are sent (top, rows): the helper puts the grey
+  // letterbox bars back. min: it only sends back anchors scoring at least
+  // this (the full output is 8.6 MB a frame). A Blob uploads faster than a
+  // typed array here (measured: 39 vs 63 ms a round trip).
+  let input = new Uint8Array(3 * size * size);
+  let top = 0;
+  let rows = size;
+  const run = async (min = 1) => {
+    const r = await fetch(`detect?size=${size}&min=${min}&top=${top}&rows=${rows}`, {
+      method: 'POST',
+      body: new Blob([input]),
+      headers: { 'content-type': 'application/octet-stream' },
+    });
+    if (!r.ok) throw new Error(`NATIVE DETECTOR HTTP ${r.status}`);
+    const dims = (r.headers.get('x-dims') || '').split(',').map(Number);
+    return { data: new Float32Array(await r.arrayBuffer()), anchors: dims[2] };
+  };
+  await run(); // warm-up: the helper loads the model on its first frame
+  return {
+    name: 'YOLOV8N-OIV7',
+    backend: 'NATIVE',
+    threads: info.threads || 1,
+    async detect(source, maxBoxes, minScore) {
+      const { px, geo } = letterbox(ctx, size, source);
+      top = geo.padY;
+      rows = size - 2 * geo.padY;
+      const plane = rows * size;
+      if (input.length !== 3 * plane) input = new Uint8Array(3 * plane);
+      for (let i = 0, j = top * size * 4; i < plane; i++, j += 4) {
+        input[i] = px[j];
+        input[plane + i] = px[j + 1];
+        input[2 * plane + i] = px[j + 2];
+      }
+      try {
+        const { data, anchors } = await run(minScore);
+        if (failing) log?.('NATIVE DETECTOR BACK', 'ok');
+        failing = false;
+        return decode(data, anchors, classes, geo, minScore, maxBoxes);
+      } catch (e) {
+        if (!failing) log?.('NATIVE DETECTOR LOST // RESTART IT', 'bad');
+        failing = true;
+        throw e;
+      }
+    },
+  };
+}
+
 export async function loadYolo(cfg, log) {
+  const info = cfg.native ? await probeNative(log) : null;
+  if (info) return loadNative(cfg, info, log);
   // Some browsers never answer requestAdapter(); give up on WebGPU after 2 s.
   const adapter =
     cfg.webgpu && navigator.gpu
@@ -202,10 +299,7 @@ export async function loadYolo(cfg, log) {
     fetch(cfg.names).then((r) => r.json()),
     fetchWithProgress(cfg.url, (p) => log?.(`LOADING MODEL // ${p}%`)),
   ]);
-  const classes = [];
-  for (const [i, label] of Object.entries(names)) {
-    if (OIV7_MAP[label]) classes.push({ index: Number(i), label, ...OIV7_MAP[label] });
-  }
+  const classes = mapClasses(names);
 
   const size = cfg.size;
   const input = new Float32Array(3 * size * size);
@@ -241,17 +335,7 @@ export async function loadYolo(cfg, log) {
     threads: backend === 'WASM' ? ort.env.wasm.numThreads : 0,
     // source: a canvas. Returns boxes normalised to 0..1 of the source size.
     async detect(source, maxBoxes, minScore) {
-      const w = source.width;
-      const h = source.height;
-      const scale = Math.min(size / w, size / h);
-      const dw = Math.round(w * scale);
-      const dh = Math.round(h * scale);
-      const padX = Math.floor((size - dw) / 2);
-      const padY = Math.floor((size - dh) / 2);
-      ctx.fillStyle = 'rgb(114,114,114)';
-      ctx.fillRect(0, 0, size, size);
-      ctx.drawImage(source, 0, 0, w, h, padX, padY, dw, dh);
-      const px = ctx.getImageData(0, 0, size, size).data;
+      const { px, geo } = letterbox(ctx, size, source);
       const plane = size * size;
       for (let i = 0, j = 0; i < plane; i++, j += 4) {
         input[i] = px[j] / 255;
@@ -262,7 +346,7 @@ export async function loadYolo(cfg, log) {
       const data = await out.getData();
       const anchors = out.dims[2];
       out.dispose?.();
-      return decode(data, anchors, classes, { size, scale, padX, padY, w, h }, minScore, maxBoxes);
+      return decode(data, anchors, classes, geo, minScore, maxBoxes);
     },
   };
 }

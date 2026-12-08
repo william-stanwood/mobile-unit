@@ -21,8 +21,18 @@ const TYPES = {
 };
 
 // headers: extra response headers, e.g. cross-origin isolation (options.isolate).
-function serve(headers = {}) {
+// native: port of tools/native_detect.py; /detect is passed to it, as
+// tools/serve.mjs --native does.
+function serve(headers = {}, native = 0) {
   const server = http.createServer((req, res) => {
+    if (native && req.url.split('?')[0] === '/detect') {
+      const fwd = http.request({ host: '127.0.0.1', port: native, path: req.url, method: req.method, headers: req.headers }, (up) => {
+        res.writeHead(up.statusCode, { ...up.headers, ...headers });
+        up.pipe(res);
+      });
+      fwd.on('error', () => res.writeHead(502).end());
+      return req.pipe(fwd);
+    }
     const rel = decodeURIComponent(req.url.split('?')[0]).replace(/\/$/, '/index.html');
     const file = path.join(ROOT, rel);
     if (!file.startsWith(ROOT)) {
@@ -81,6 +91,7 @@ const ORT_DIST = path.join(ROOT, 'node_modules', 'onnxruntime-web', 'dist');
  * options.cdn    — 'stub' (default), 'block' (detector libraries fail to load),
  *                  or a function(route) to handle CDN requests yourself
  * options.query  — extra URL query, e.g. 'hud' or 'theme=holo'
+ * options.native — port of a running tools/native_detect.py (for ?native)
  * options.yolo   — undefined: COCO-SSD stub (?model=coco); 'stub': YOLO path
  *                  with a fake runtime (MU_STUB_YOLO); 'real': the real model
  *                  and ONNX Runtime Web served from node_modules
@@ -88,6 +99,7 @@ const ORT_DIST = path.join(ROOT, 'node_modules', 'onnxruntime-web', 'dist');
 async function openApp(options = {}) {
   const server = await serve(
     options.isolate ? { 'cross-origin-opener-policy': 'same-origin', 'cross-origin-embedder-policy': 'credentialless' } : {},
+    options.native || 0,
   );
   const browser = await chromium.launch({
     args: [

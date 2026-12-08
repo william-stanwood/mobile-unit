@@ -6,7 +6,7 @@ const params = new URLSearchParams(location.search);
 // doesn't set: ?rig=pi&hudscale=2.4 still wins. hudscale 2: at the default
 // 1.35 the text is under 14 arcminutes tall through a birdbath optic.
 const RIGS = {
-  pi: { hud: '', panel: '', hudscale: '2', detfps: 'auto', imu: 'serial', autostart: '' },
+  pi: { hud: '', panel: '', hudscale: '2', detfps: 'auto', imu: 'serial', autostart: '', native: '' },
 };
 for (const [k, v] of Object.entries(RIGS[params.get('rig')] || {})) if (!params.has(k)) params.set(k, v);
 
@@ -31,6 +31,10 @@ export const CONFIG = {
       size: params.has('fast') ? 320 : 416, // fixed when the model was exported
       webgpu: !params.has('nogpu'), // ?nogpu forces WebAssembly
       worker: !params.has('noworker'), // WebAssembly runs in a worker unless ?noworker
+      // ?native: run the model natively in tools/native_detect.py on this
+      // machine, through the page's own server (several times faster than
+      // in the browser; for the Raspberry Pi). Falls back if it isn't there.
+      native: params.has('native'),
     },
     // ?detfps=8 caps detection passes per second (0 = as fast as the phone
     // goes). Less heat and battery in a headset; the HUD still draws every frame.

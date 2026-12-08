@@ -7,6 +7,9 @@
 //   node tools/serve.mjs                 # http://localhost:8080/
 //   node tools/serve.mjs --port 9000
 //   node tools/serve.mjs --no-isolate    # plain server, one thread (to compare)
+//   node tools/serve.mjs --native 8081   # also pass /detect to the native
+//                                        # detector (tools/native_detect.py);
+//                                        # open the page with ?native
 //
 // localhost counts as a secure page, so the camera works. To reach it from a
 // phone you still need HTTPS (see README, "Run it on your phone").
@@ -41,8 +44,12 @@ export const ISOLATION = {
   'cross-origin-embedder-policy': 'credentialless',
 };
 
-export function createServer({ root = ROOT, isolate = true } = {}) {
+// native: port of tools/native_detect.py on 127.0.0.1, or 0. /detect is then
+// passed to it (frames go from the page to that process on this machine and
+// nowhere else).
+export function createServer({ root = ROOT, isolate = true, native = 0 } = {}) {
   return http.createServer((req, res) => {
+    if (native && new URL(req.url, 'http://x').pathname === '/detect') return toNative(req, res, native, isolate);
     let rel;
     try {
       rel = decodeURIComponent(new URL(req.url, 'http://x').pathname);
@@ -71,13 +78,35 @@ export function createServer({ root = ROOT, isolate = true } = {}) {
   });
 }
 
+function toNative(req, res, port, isolate) {
+  const fwd = http.request(
+    { host: '127.0.0.1', port, path: req.url, method: req.method, headers: { 'content-type': req.headers['content-type'] || '', 'content-length': req.headers['content-length'] || 0 } },
+    (up) => {
+      res.writeHead(up.statusCode, {
+        'content-type': up.headers['content-type'] || 'application/octet-stream',
+        ...(up.headers['x-dims'] ? { 'x-dims': up.headers['x-dims'] } : {}),
+        'cache-control': 'no-store',
+        ...(isolate ? ISOLATION : {}),
+      });
+      up.pipe(res);
+    },
+  );
+  fwd.on('error', () => {
+    if (!res.headersSent) res.writeHead(502, { 'content-type': 'application/json' });
+    res.end('{"ok":false,"error":"native detector not running"}');
+  });
+  req.pipe(fwd);
+}
+
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const args = process.argv.slice(2);
   const i = args.indexOf('--port');
   const port = i >= 0 ? Number(args[i + 1]) : 8080;
   const isolate = !args.includes('--no-isolate');
-  const server = createServer({ isolate });
+  const n = args.indexOf('--native');
+  const native = n >= 0 ? Number(args[n + 1]) || 8081 : 0;
+  const server = createServer({ isolate, native });
   server.listen(port, '127.0.0.1', () => {
-    console.log(`Mobile Unit on http://localhost:${server.address().port}/  (${isolate ? 'isolated: multi-threaded detector' : 'not isolated: one thread'})`);
+    console.log(`Mobile Unit on http://localhost:${server.address().port}/  (${isolate ? 'isolated: multi-threaded detector' : 'not isolated: one thread'}${native ? `; /detect -> 127.0.0.1:${native}` : ''})`);
   });
 }

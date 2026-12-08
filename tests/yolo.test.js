@@ -270,6 +270,81 @@ test('cross-origin isolated (tools/serve.mjs headers): WebAssembly runs the real
   }
 });
 
+// The native helper needs Python with numpy and onnxruntime; skipped without.
+const hasNativePy = (() => {
+  try {
+    require('node:child_process').execFileSync('python3', ['-c', 'import numpy, onnxruntime'], { stdio: 'ignore' });
+    return true;
+  } catch {
+    return false;
+  }
+})();
+
+async function startNative() {
+  const { spawn } = require('node:child_process');
+  const proc = spawn('python3', [require('node:path').join(__dirname, '..', 'tools', 'native_detect.py'), '--port', '0'], { stdio: ['ignore', 'pipe', 'inherit'] });
+  const port = await new Promise((resolve, reject) => {
+    proc.stdout.on('data', (b) => {
+      const m = String(b).match(/127\.0\.0\.1:(\d+)/);
+      if (m) resolve(Number(m[1]));
+    });
+    proc.on('exit', (c) => reject(new Error(`native_detect.py exited ${c}`)));
+  });
+  return { port, stop: () => proc.kill() };
+}
+
+test('?native: the same model run by tools/native_detect.py gives the same boxes as in the browser, faster', { skip: !hasNativePy && 'needs python3 with numpy + onnxruntime' }, async () => {
+  const native = await startNative();
+  const run = async (query) => {
+    const app = await openApp({ yolo: 'real', query, isolate: true, native: native.port });
+    try {
+      await app.page.waitForFunction(() => document.querySelector('#boot-log').textContent.includes('DETECTOR ONLINE'), null, { timeout: 90000 });
+      const r = await app.page.evaluate(async () => {
+        const img = new Image();
+        img.src = 'tests/fixtures/street.jpg';
+        await img.decode();
+        const c = document.createElement('canvas');
+        c.width = 416;
+        c.height = Math.round((416 * img.naturalHeight) / img.naturalWidth);
+        c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+        await MU.detector.detect(c, 12, 0.25);
+        const t0 = performance.now();
+        for (let i = 0; i < 4; i++) await MU.detector.detect(c, 12, 0.25);
+        return { ms: (performance.now() - t0) / 4, dets: await MU.detector.detect(c, 12, 0.25) };
+      });
+      r.log = await app.page.textContent('#boot-log');
+      assert.deepEqual(app.errors, []);
+      return r;
+    } finally {
+      await app.close();
+    }
+  };
+  try {
+    const web = await run('nogpu');
+    const nat = await run('nogpu&native');
+    console.log(`# browser ${web.ms.toFixed(0)} ms, native ${nat.ms.toFixed(0)} ms per pass`);
+    assert.match(nat.log, /DETECTOR ONLINE \/\/ YOLOV8N-OIV7 \/\/ NATIVE/);
+    assert.ok(nat.dets.some((d) => d.kind === 'veh') && nat.dets.some((d) => d.kind === 'ped'), JSON.stringify(nat.dets.map((d) => d.label)));
+    assert.deepEqual(nat.dets.map((d) => d.label), web.dets.map((d) => d.label), 'same things found');
+    nat.dets.forEach((d, i) => d.box.forEach((v, k) => assert.ok(Math.abs(v - web.dets[i].box[k]) < 0.01, `box ${i}`)));
+    assert.ok(nat.ms < web.ms, `native faster (${web.ms.toFixed(0)} -> ${nat.ms.toFixed(0)} ms)`);
+  } finally {
+    native.stop();
+  }
+});
+
+test('?native with no helper running: says so and runs in the browser', async () => {
+  const app = await openApp({ yolo: 'stub', query: 'native' });
+  try {
+    await app.page.waitForFunction(() => document.querySelector('#boot-log').textContent.includes('DETECTOR ONLINE'));
+    const log = await app.page.textContent('#boot-log');
+    assert.match(log, /NATIVE DETECTOR NOT RUNNING \/\/ IN-BROWSER/);
+    assert.match(log, /DETECTOR ONLINE \/\/ YOLOV8N-OIV7 \/\/ (WASM|WEBGPU)/);
+  } finally {
+    await app.close();
+  }
+});
+
 test('tools/serve.mjs sends the isolation headers and refuses paths outside the repo', async () => {
   const { createServer, ISOLATION } = await import('../tools/serve.mjs');
   const server = createServer();

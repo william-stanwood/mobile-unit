@@ -117,7 +117,7 @@ While the microphone is open, the HUD shows `● MIC // ON-DEVICE` and the VOICE
 npm start            # node tools/serve.mjs → http://localhost:8080/
 ```
 
-[`tools/serve.mjs`](tools/serve.mjs) serves the app with the two headers that make the page *cross-origin isolated*, which lets ONNX Runtime run the detector on several CPU threads. GitHub Pages can't send them, so the live site uses one. Measured in the test suite (4-core container, real model, WebAssembly): **192 ms → 87 ms per pass**. The boot log says `WASM // 4 THREADS` when it's working. This is how the Phase 2 Raspberry Pi runs the app (in Chromium's kiosk mode). `localhost` counts as a secure page, so the camera works; a phone still needs HTTPS (above). `--no-isolate` turns the headers off for comparison.
+[`tools/serve.mjs`](tools/serve.mjs) serves the app with the two headers that make the page *cross-origin isolated*, which lets ONNX Runtime run the detector on several CPU threads. GitHub Pages can't send them, so the live site uses one. Measured in the test suite (4-core container, real model, WebAssembly): **192 ms → 87 ms per pass**. The boot log says `WASM // 4 THREADS` when it's working. This is how the Phase 2 Raspberry Pi runs the app (in Chromium's kiosk mode). `localhost` counts as a secure page, so the camera works; a phone still needs HTTPS (above). `--no-isolate` turns the headers off for comparison. Faster still: run the model natively with `?native` (below).
 
 ## What works on this phone? SELF-TEST
 
@@ -186,8 +186,9 @@ A good routine is to record a drive with the phone's camera app, then on your Ma
 | `?voice` | Start with spoken callouts on |
 | `?listen` | Start listening for spoken commands when you tap ENGAGE |
 | `?imu=serial` | Phase 2 frames: read head motion from an IMU on the glasses frame over USB serial (Web Serial; Chromium on a computer or Raspberry Pi). Pick the port once at ENGAGE. Head turns then drive the reprojection instead of the phone's gyro. Protocol in [`js/imu.js`](js/imu.js). |
-| `?rig=pi` | The Phase 2 glasses in one flag: a Raspberry Pi 5 in Chromium kiosk mode driving a 1080p micro-OLED. Same as `?hud&panel&hudscale=2&detfps=auto&imu=serial&autostart`; anything you also put in the URL wins. `hudscale=2` because through a birdbath optic the default text is too small to read at a glance (sums in the glasses repo's power budget). |
+| `?rig=pi` | The Phase 2 glasses in one flag: a Raspberry Pi 5 in Chromium kiosk mode driving a 1080p micro-OLED. Same as `?hud&panel&hudscale=2&detfps=auto&imu=serial&autostart&native`; anything you also put in the URL wins. `hudscale=2` because through a birdbath optic the default text is too small to read at a glance (sums in the glasses repo's power budget). |
 | `?autostart` | Open the camera as soon as the page loads, without tapping ENGAGE: for a kiosk with no screen to tap, whose browser grants the camera without asking (a Chromium policy). A phone browser usually refuses, and the button stays. |
+| `?native` | Run the detector natively instead of in the browser: [`tools/native_detect.py`](tools/native_detect.py) runs the same model with the native ONNX Runtime on this machine, reached through `npm start -- --native 8081` (same origin; it listens on 127.0.0.1 only, keeps nothing, and frames never leave the machine). Same boxes, faster: 116 → 65 ms a pass on the 4-core test server, more on a Raspberry Pi where the model itself is most of the time. Falls back to the browser, with a line in the boot log, if the helper isn't running. Needs Python with numpy and onnxruntime. |
 | `?imuaxes=z,-y` | Which IMU rates pan the picture in x and y (default `z,-y`: IMU x forward, y left, z up) |
 | `?cam=2` | Use the second camera the browser lists (same as tapping CAMERA on the boot screen) |
 | `?nosw` | Remove the offline copy (service worker and its cache) and load everything from the network |
@@ -212,6 +213,7 @@ Plain HTML, CSS and JavaScript modules. There is no build step.
 .
 ├── index.html        page skeleton: video, canvas, top bar, bottom panel, boot screen
 ├── tools/serve.mjs   local server with cross-origin isolation (multi-threaded detector)
+├── tools/native_detect.py  native detector for ?native (Raspberry Pi), localhost only
 ├── sw.js             service worker: offline copy of the app, model and runtime (never frames)
 ├── manifest.webmanifest  home-screen install: full-screen, icons in icons/
 ├── css/hud.css       palette, layout, scanlines, grain, blinking REC
@@ -255,7 +257,7 @@ The suite opens the app in headless Chromium with a fake camera. Most tests stub
 
 ## Status
 
-Working, and covered by 43 automated tests (see above). Testing so far has been in headless and desktop Chromium, with fake cameras playing synthetic scenes and a real street photo, at a phone-sized viewport. There, the real YOLO model takes 180–200 ms a pass on single-threaded WebAssembly, and the HUD holds 60 fps because detection runs in a worker. Served with `npm start` (cross-origin isolated, 4 threads) it takes about 87 ms. It has not been run on a real iPhone yet, so the 15+ fps target from the brief is unverified. Check the `DET` figure in the CAM line on the phone.
+Working, and covered by 45 automated tests (see above). Testing so far has been in headless and desktop Chromium, with fake cameras playing synthetic scenes and a real street photo, at a phone-sized viewport. There, the real YOLO model takes 180–200 ms a pass on single-threaded WebAssembly, and the HUD holds 60 fps because detection runs in a worker. Served with `npm start` (cross-origin isolated, 4 threads) it takes about 87 ms. It has not been run on a real iPhone yet, so the 15+ fps target from the brief is unverified. Check the `DET` figure in the CAM line on the phone.
 
 ## Ideas for next
 

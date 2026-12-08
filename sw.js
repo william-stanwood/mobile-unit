@@ -73,6 +73,7 @@ self.addEventListener('fetch', (e) => {
   const req = e.request;
   if (req.method !== 'GET' || req.headers.has('range')) return;
   const url = new URL(req.url);
+  if (url.origin === location.origin && url.pathname.endsWith('/detect')) return; // the native detector (?native): always live, never cached
   if (LONG_LIVED.some((re) => re.test(req.url))) return e.respondWith(cacheFirst(req));
   if (url.origin === location.origin) return e.respondWith(networkFirst(req));
 });
