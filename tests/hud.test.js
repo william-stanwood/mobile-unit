@@ -212,6 +212,34 @@ test('?detfps=auto: low battery (not charging) holds detection to 3 a second and
   }
 });
 
+test('?detfps=auto: the best pass time is kept on the device and used on the next visit', async () => {
+  // A kept best from an earlier visit (any key for this detector setup).
+  const init = () => {
+    if (!sessionStorage.getItem('seeded')) {
+      sessionStorage.setItem('seeded', '1');
+      localStorage.setItem('mu-govbest:COCO-SSD:STUB:0:416', '900');
+    }
+  };
+  const app = await openApp({ dets: [CAR], query: 'detfps=auto', init });
+  try {
+    await app.page.waitForFunction(() => MU.detector);
+    const key = await app.page.evaluate(() => `mu-govbest:${MU.detector.name}:${MU.detector.backend}:${MU.detector.threads || 0}:416`);
+    assert.equal(key, 'mu-govbest:COCO-SSD:STUB:0:416', 'the stub detector setup the seed assumed');
+    assert.equal(await app.page.evaluate(() => MU.governor.best), 900);
+    await app.engage();
+    await app.page.waitForFunction(() => MU.governor.samples >= 12, null, { timeout: 20000 });
+    await app.page.evaluate(() => dispatchEvent(new Event('pagehide')));
+    const kept = Number(await app.page.evaluate((k) => localStorage.getItem(k), key));
+    // This visit was faster than the kept 900 ms, so its best replaces it
+    // (the slower-visit drift is covered in governor.test.js).
+    const mine = await app.page.evaluate(() => MU.governor.sessionBest);
+    assert.ok(kept > 0 && kept < 900 && Math.abs(kept - mine) <= 0.06, `${kept} vs ${mine}`);
+    assert.deepEqual(app.errors, []);
+  } finally {
+    await app.close();
+  }
+});
+
 test('lens patch (?hud&hudrect=160,160&hudscale=0.6): HUD drawn only inside the centred patch', async () => {
   const app = await openApp({ dets: [CAR], query: 'hud&hudrect=160,160&hudscale=0.6' });
   try {

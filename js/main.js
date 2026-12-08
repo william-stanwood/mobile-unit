@@ -71,6 +71,7 @@ const detectorReady = loadDetector(CONFIG.detector, log)
   .then((d) => {
     detector = d;
     log(`DETECTOR ONLINE // ${d.name} // ${d.backend}${d.threads > 1 ? ` // ${d.threads} THREADS` : ''}`, 'ok');
+    if (governor) keepGovernorBest(d);
   })
   .catch((e) => {
     console.warn(e);
@@ -446,6 +447,22 @@ if (governor) {
     shown = governor.cap;
     toast(governor.reason ? `ECO // ${governor.reason} // DET ${shown}/S` : `DET RATE BACK TO ${shown}/S`, 2500);
   }, 1000);
+}
+
+// The governor's best pass time is kept per detector setup (a different
+// model size, backend or thread count is a different best).
+function keepGovernorBest(d) {
+  const key = `mu-govbest:${d.name}:${d.backend}:${d.threads || 0}:${CONFIG.detector.yolo?.size || ''}`;
+  const old = Number(localStorage.getItem(key)) || 0;
+  governor.remember(old);
+  let saved = false;
+  const save = () => {
+    const v = governor.toKeep(old);
+    if (v != null) localStorage.setItem(key, String(Math.round(v * 10) / 10));
+    saved = true;
+  };
+  setInterval(() => saved || governor.samples < 600 || save(), 5000); // after ~a minute of passes
+  addEventListener('pagehide', save);
 }
 
 // ---------------------------------------------------------------- reprojection
