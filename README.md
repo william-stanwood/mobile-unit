@@ -6,7 +6,7 @@ A phone web app that opens the rear camera and draws a sci-fi, surveillance-styl
 
 Two looks: **HOLO** (default), a cyan holographic style with rotating ring reticles, chamfered glowing panels and segmented gauges, and **MOBILE UNIT**, the original red-and-black surveillance style. Switch with the STYLE button on the boot screen (remembered on the device), `?theme=unit` / `?theme=holo`, or `T` on a keyboard.
 
-Everything runs in the browser. Detection runs on the phone and no frames are uploaded. The only frames ever saved are ones you flag, and they stay on the device until you export them. Licence plates are never read. The detector finds them only so it can cover them: the HUD draws a solid black mask over each one, the same mask is burned into thumbnails and flagged frames, and the vehicle card shows `PLATE FOUND // MASKED`.
+Everything runs in the browser. Detection runs on the phone and no frames are uploaded. The only frames ever saved are ones you flag, and they stay on the device until you export them. A test (`tests/privacy.test.js`) records every request during a live session with the real model and fails if anything goes anywhere but the pinned library files at load time, if `?weather` sends more than a location rounded to ~10 km, or if `?native` sends more than the frame's pixels to its own machine. Licence plates are never read. The detector finds them only so it can cover them: the HUD draws a solid black mask over each one, the same mask is burned into thumbnails and flagged frames, and the vehicle card shows `PLATE FOUND // MASKED`.
 
 ## What's on screen
 
@@ -258,7 +258,7 @@ The suite opens the app in headless Chromium with a fake camera. Most tests stub
 
 ## Status
 
-Working, and covered by 46 automated tests (see above). Testing so far has been in headless and desktop Chromium, with fake cameras playing synthetic scenes and a real street photo, at a phone-sized viewport. There, the real YOLO model takes 180–200 ms a pass on single-threaded WebAssembly, and the HUD holds 60 fps because detection runs in a worker. Served with `npm start` (cross-origin isolated, 4 threads) it takes about 87 ms. It has not been run on a real iPhone yet, so the 15+ fps target from the brief is unverified. Check the `DET` figure in the CAM line on the phone.
+Working, and covered by 49 automated tests (see above). Testing so far has been in headless and desktop Chromium, with fake cameras playing synthetic scenes and a real street photo, at a phone-sized viewport. There, the real YOLO model takes 180–200 ms a pass on single-threaded WebAssembly, and the HUD holds 60 fps because detection runs in a worker. Served with `npm start` (cross-origin isolated, 4 threads) it takes about 87 ms. It has not been run on a real iPhone yet, so the 15+ fps target from the brief is unverified. Check the `DET` figure in the CAM line on the phone.
 
 ## Ideas for next
 

@@ -125,6 +125,12 @@ async function openApp(options = {}) {
     // off except in the test that checks it (options.sw).
     serviceWorkers: options.sw ? 'allow' : 'block',
   });
+  // Every request the app makes (page, workers), for the privacy audit.
+  const requests = [];
+  context.on('request', (r) => {
+    const body = r.postDataBuffer();
+    requests.push({ url: r.url(), method: r.method(), bytes: body ? body.length : 0, at: Date.now() });
+  });
   const page = await context.newPage();
   const errors = [];
   page.on('pageerror', (e) => errors.push(e.message));
@@ -174,6 +180,7 @@ async function openApp(options = {}) {
   return {
     page,
     errors,
+    requests,
     context,
     server,
     async engage() {
@@ -212,4 +219,27 @@ function zipEntries(buf) {
   return names;
 }
 
-module.exports = { openApp, zipEntries, ROOT };
+// The native helper needs Python with numpy and onnxruntime; skipped without.
+const hasNativePy = (() => {
+  try {
+    require('node:child_process').execFileSync('python3', ['-c', 'import numpy, onnxruntime'], { stdio: 'ignore' });
+    return true;
+  } catch {
+    return false;
+  }
+})();
+
+async function startNative() {
+  const { spawn } = require('node:child_process');
+  const proc = spawn('python3', [path.join(ROOT, 'tools', 'native_detect.py'), '--port', '0'], { stdio: ['ignore', 'pipe', 'inherit'] });
+  const port = await new Promise((resolve, reject) => {
+    proc.stdout.on('data', (b) => {
+      const m = String(b).match(/127\.0\.0\.1:(\d+)/);
+      if (m) resolve(Number(m[1]));
+    });
+    proc.on('exit', (c) => reject(new Error(`native_detect.py exited ${c}`)));
+  });
+  return { port, stop: () => proc.kill() };
+}
+
+module.exports = { openApp, zipEntries, ROOT, hasNativePy, startNative };

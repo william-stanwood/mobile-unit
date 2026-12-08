@@ -3,7 +3,7 @@
 // fallback to COCO-SSD.
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const { openApp } = require('./helpers');
+const { openApp, hasNativePy, startNative } = require('./helpers');
 
 // Open Images class indices (models/oiv7-classes.json).
 const CLS = { car: 90, vehicle: 567, plate: 568, hand: 267, face: 264, man: 322, tree: 553 };
@@ -269,29 +269,6 @@ test('cross-origin isolated (tools/serve.mjs headers): WebAssembly runs the real
     assert.ok(many.ms < one.ms * 0.85, `faster with threads (${one.ms.toFixed(0)} -> ${many.ms.toFixed(0)} ms)`);
   }
 });
-
-// The native helper needs Python with numpy and onnxruntime; skipped without.
-const hasNativePy = (() => {
-  try {
-    require('node:child_process').execFileSync('python3', ['-c', 'import numpy, onnxruntime'], { stdio: 'ignore' });
-    return true;
-  } catch {
-    return false;
-  }
-})();
-
-async function startNative() {
-  const { spawn } = require('node:child_process');
-  const proc = spawn('python3', [require('node:path').join(__dirname, '..', 'tools', 'native_detect.py'), '--port', '0'], { stdio: ['ignore', 'pipe', 'inherit'] });
-  const port = await new Promise((resolve, reject) => {
-    proc.stdout.on('data', (b) => {
-      const m = String(b).match(/127\.0\.0\.1:(\d+)/);
-      if (m) resolve(Number(m[1]));
-    });
-    proc.on('exit', (c) => reject(new Error(`native_detect.py exited ${c}`)));
-  });
-  return { port, stop: () => proc.kill() };
-}
 
 test('?native: the same model run by tools/native_detect.py gives the same boxes as in the browser, faster', { skip: !hasNativePy && 'needs python3 with numpy + onnxruntime' }, async () => {
   const native = await startNative();
