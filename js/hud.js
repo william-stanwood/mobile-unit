@@ -71,6 +71,7 @@ export class Hud {
     // by dx, dy (fractions of the screen). See calibrate keys in main.js.
     this.calib = { zoom: 1, dx: 0, dy: 0 };
     this.calibrating = false;
+    this.listening = false; // draws the MIC light
     this.glass = false; // glasses mode: brighter keys, no dark card fills
     this.rect = null; // glasses mode: {x?, y?, w, h} patch to draw in (see config hudrect)
     this.R = { x: 0, y: 0, w: 0, h: 0 }; // that patch in CSS px, or the whole screen
@@ -241,6 +242,15 @@ export class Hud {
     if (this.calibrating) this.calibFrame(map);
     if (this.style === 'holo') this.core(cx, cy, now, st.gauges);
     else this.crosshair(cx, cy);
+    if (this.listening) {
+      // Listening light: on whenever the microphone is in use.
+      ctx.globalAlpha = 0.6 + 0.4 * Math.sin(now / 300);
+      ctx.fillStyle = this.accent;
+      ctx.font = `bold 8px ${MONO}`;
+      ctx.textBaseline = 'bottom';
+      ctx.fillText('\u25CF MIC // ON-DEVICE', 6, this.H - this.safeBottom - 6);
+      ctx.globalAlpha = 1;
+    }
     if (clip) ctx.restore();
   }
 

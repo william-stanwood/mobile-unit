@@ -10,6 +10,7 @@ import { sunPosition, msUntilSunset, compass } from './sun.js';
 import { Hud } from './hud.js';
 import { Panels } from './panels.js';
 import { Plates, maskPlates } from './plates.js';
+import { Voice, Listener, callout } from './voice.js';
 
 const $ = (s) => document.querySelector(s);
 const RAD = Math.PI / 180;
@@ -23,6 +24,9 @@ const panels = new Panels(CONFIG);
 const hud = new Hud($('#hud'), video);
 const tracker = new Tracker(CONFIG, onConfirm);
 const plates = new Plates();
+const voice = new Voice();
+voice.on = CONFIG.voice.callouts;
+const listener = new Listener(CONFIG.voice.lang, onVoiceCommand, onListenState);
 
 const state = { interior: false, interiorScore: 0, hoodColour: null, scene: null, mode: 'AUTO' };
 const cues = new Map();
@@ -33,7 +37,7 @@ let sun = null;
 let sunset = { at: null, checked: 0 };
 
 // ?debug exposes internals in the console as window.MU
-if (new URLSearchParams(location.search).has('debug')) window.MU = { state, plates, hud, get detector() { return detector; }, tracker, host, cues, sensors };
+if (new URLSearchParams(location.search).has('debug')) window.MU = { state, plates, hud, get detector() { return detector; }, tracker, host, cues, sensors, voice, listener };
 
 // ---------------------------------------------------------------- boot
 
@@ -68,6 +72,8 @@ let wakeLock = null;
 async function engage(open) {
   if (engaged) return;
   sensors.requestOrientation(); // first, while we still hold the tap gesture
+  voice.say('Mobile unit online', { force: !!voice.on }); // iOS only speaks after a first call from a tap
+  if (CONFIG.voice.listen) startListening();
   sensors.startGeo();
   log('OPENING CAMERA...');
   try {
@@ -245,6 +251,8 @@ addEventListener('keydown', (e) => {
   if (e.key === 'f' || e.key === 'F' || e.key === 'PageDown' || e.key === 'PageUp') requestFlag();
   if (e.key === 't' || e.key === 'T') toggleTheme();
   if (e.key === 'g' || e.key === 'G') setGlasses(!document.body.classList.contains('glasses'));
+  if (e.key === 'v' || e.key === 'V') setVoice(!voice.on);
+  if (e.key === 'l' || e.key === 'L') (listener.on ? listener.stop() : startListening());
   if (e.key === ' ' && source?.kind === 'clip') {
     e.preventDefault();
     video.paused ? video.play() : video.pause();
@@ -388,6 +396,58 @@ function toast(msg) {
 
 function onConfirm(t) {
   if (t.kind === 'veh') panels.addRead(t, thumbnail(t.box));
+  const c = callout(t);
+  if (c) voice.say(c.text, { key: c.key, gap: 6000 });
+}
+
+// ---------------------------------------------------------------- voice
+
+function setVoice(on) {
+  voice.on = on;
+  localStorage.setItem('mu-voice', on ? '1' : '0');
+  if (!on) return toast('VOICE OFF');
+  if (voice.say('Voice on', { force: true })) toast(`VOICE ON // ${voice.voice.name.toUpperCase()}`);
+  else {
+    voice.on = false;
+    toast('NO ON-DEVICE VOICE // STAYING SILENT');
+  }
+}
+
+async function startListening() {
+  const r = await listener.start();
+  if (r === 'listening') return;
+  if (r === 'downloading') toast('ON-DEVICE SPEECH STILL DOWNLOADING // TRY AGAIN SOON');
+  else toast('VOICE COMMANDS NEED ON-DEVICE SPEECH // NOT IN THIS BROWSER');
+}
+
+function onListenState(s, detail) {
+  hud.listening = s === 'listening';
+  if (s === 'listening') toast('LISTENING // ON-DEVICE');
+  else if (s === 'installing') toast('DOWNLOADING ON-DEVICE SPEECH...');
+  else if (s === 'error') toast(`MIC OFF // ${String(detail).toUpperCase()}`);
+  else if (s === 'off') toast('NOT LISTENING');
+}
+
+function onVoiceCommand(cmd) {
+  toast(`HEARD // ${cmd.toUpperCase()}`);
+  if (cmd === 'flag') requestFlag();
+  else if (cmd === 'status') voice.say(statusLine(), { force: true });
+  else if (cmd === 'mute') setVoice(false);
+  else if (cmd === 'unmute') setVoice(true);
+  else if (cmd === 'glasses') setGlasses(!document.body.classList.contains('glasses'));
+  else if (cmd === 'theme') toggleTheme();
+  else if (cmd === 'calibrate' && hud.glass) hud.calibrating = true;
+  else if (cmd === 'stop') listener.stop();
+}
+
+// "2 vehicles, 1 pedestrian, 1 plate masked" for what is in view right now.
+function statusLine() {
+  const now = performance.now();
+  const live = tracker.tracks.filter((t) => t.id != null && now - t.seen < 1500);
+  const n = (k) => live.filter((t) => t.kind === k).length;
+  const say = (count, word) => (count ? `${count} ${word}${count > 1 ? 's' : ''}` : null);
+  const parts = [say(n('veh'), 'vehicle'), say(n('ped'), 'pedestrian'), plates.list.length ? say(plates.list.length, 'plate') + ' masked' : null];
+  return parts.filter(Boolean).join(', ') || 'All clear';
 }
 
 // Crop the tracked box out of the full-resolution frame. Kept in memory only.

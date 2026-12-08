@@ -112,6 +112,8 @@ async function openApp(options = {}) {
     },
     [options.dets || [], options.yoloDets || []],
   );
+  // init: a script run before the app, e.g. to stub browser APIs.
+  if (options.init) await page.addInitScript(options.init);
   const cdn = options.cdn || 'stub';
   await page.route('https://cdn.jsdelivr.net/**', (route) => {
     if (typeof cdn === 'function') return cdn(route);

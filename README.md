@@ -71,7 +71,25 @@ Then open `https://192.168.1.23:8080` on the phone. On an iPhone you also have t
 | `T` | Switch between the HOLO and MOBILE UNIT styles |
 | `C` | In glasses mode: calibrate. A grid shows where the camera's picture lands; move it with the arrows (Shift for bigger steps), resize with `+`/`-`, `0` resets, `C` saves |
 | `PageDown` / `PageUp` | Flag (what a Bluetooth presentation clicker sends) |
+| `V` | Spoken callouts on or off ("car, left", "pedestrian, ahead"), remembered on the device |
+| `L` | Listen for spoken commands on or off (only where speech can be recognised on the device, see below) |
 | `Space` | Pause or play a loaded clip, so you can stop on a mistake and flag it |
+
+### Voice
+
+Press `V` and the unit speaks new vehicles and pedestrians as they're confirmed: "car, left", "bus, ahead", "pedestrian, right". It won't repeat the same thing within 6 seconds, and a callout that can't be said now is dropped rather than queued. It only uses voices the browser marks as on-device. If there isn't one, it stays silent rather than send the text to a cloud voice.
+
+Press `L` to give it spoken commands. Say a short phrase, or start a longer one with "unit" ("unit, status report"):
+
+| Say | Does |
+|---|---|
+| "flag" / "mark" | Flag the current frame |
+| "status" / "report" | Says what's in view: "2 vehicles, 1 pedestrian, 1 plate masked" |
+| "mute" / "speak" | Callouts off / on |
+| "glasses", "style", "calibrate" | Same as `G`, `T`, `C` |
+| "stop listening" | Microphone off |
+
+Commands only run on **on-device speech recognition** (`processLocally`), checked before the microphone is opened. In December 2026 that means desktop Chrome and Edge 139+ and Firefox 160+. It does *not* include Chrome on Android or Safari on iOS: their recognition sends audio to a server, so on a phone the unit says `VOICE COMMANDS NEED ON-DEVICE SPEECH` and doesn't listen. While it listens, the HUD shows `● MIC // ON-DEVICE`.
 
 ## Collecting real-world data: FLAG and EXPORT
 
@@ -108,6 +126,8 @@ A good routine is to record a drive with the phone's camera app, then on your Ma
 | `?calib=zoom,dx,dy` | Start glasses mode with this calibration, e.g. `?calib=0.8,0,-0.05`. Otherwise the last one saved with `C`. |
 | `?hudrect=w,h` or `?hudrect=x,y,w,h` | Glasses mode: draw the HUD only inside this patch of the screen, the part you see through a magnifier lens. No x, y = centred. Values up to 1 are fractions of the screen, larger ones CSS px, e.g. `?hud&hudrect=120,120`. The top bar is hidden; while calibrating, the patch is outlined. |
 | `?hudscale=0.6` | Glasses mode: HUD size (default 1.35). Go small when looking through a lens. |
+| `?voice` | Start with spoken callouts on |
+| `?listen` | Start listening for spoken commands when you tap ENGAGE |
 
 Combine them with `&`, e.g. `?weather&units=metric`.
 
@@ -135,6 +155,7 @@ Plain HTML, CSS and JavaScript modules. There is no build step.
 ├── js/detector.js    picks the detector; COCO-SSD fallback; hand rule
 ├── js/yolo.js        YOLOv8n Open Images over ONNX Runtime Web: preprocessing, decode, NMS, class map
 ├── js/plates.js      plate masks for the HUD, thumbnails and flagged frames
+├── js/voice.js       spoken callouts (on-device voices) and spoken commands (on-device recognition)
 ├── js/tracker.js     IoU tracking, IDs, re-identification, PARKED/MOVING
 ├── js/flags.js       flagged-frame storage (IndexedDB) and ZIP export
 ├── js/analyze.js     downscaled frame, vehicle colour, sky/grass/tree/cabin cues
@@ -162,7 +183,7 @@ npx playwright install chromium   # once
 npm test
 ```
 
-The suite opens the app in headless Chromium with a fake camera. Most tests stub the detector so results are repeatable: COCO-SSD tests feed boxes through a fake TensorFlow.js, and YOLO tests feed a fake model output through a fake ONNX Runtime. One test runs the real YOLO model on [`tests/fixtures/street.jpg`](tests/fixtures/) and checks that it finds a vehicle and people. It covers boot, the status bar, the operator rule, recent reads, flag/export, plate masking, the detector fallback and mode switching.
+The suite opens the app in headless Chromium with a fake camera. Most tests stub the detector so results are repeatable: COCO-SSD tests feed boxes through a fake TensorFlow.js, and YOLO tests feed a fake model output through a fake ONNX Runtime. One test runs the real YOLO model on [`tests/fixtures/street.jpg`](tests/fixtures/) and checks that it finds a vehicle and people. It covers boot, the status bar, the operator rule, recent reads, flag/export, plate masking, the detector fallback, mode switching, glasses mode with calibration and the lens patch, and voice: the speech APIs are stubbed so the tests can check that only an on-device voice speaks and that server-only recognition is never started.
 
 ## Status
 

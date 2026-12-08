@@ -41,6 +41,13 @@ export const CONFIG = {
   // Glasses mode (?hud): no video, black background (black is see-through on
   // a beam splitter or birdbath), bigger and brighter type. ?flip=x, y or xy
   // mirrors the whole screen for a reflector that flips the image.
+  // Spoken callouts (V key, ?voice; remembered) and voice commands (L key,
+  // ?listen). Both stay on the device; see js/voice.js.
+  voice: {
+    callouts: params.has('voice') || localStorage.getItem('mu-voice') === '1',
+    listen: params.has('listen'),
+    lang: navigator.language || 'en-US',
+  },
   display: {
     glasses: params.has('hud'),
     flip: ['x', 'y', 'xy'].includes(params.get('flip')) ? params.get('flip') : '',
