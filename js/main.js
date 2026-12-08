@@ -79,6 +79,7 @@ const detectorReady = loadDetector(CONFIG.detector, log)
   });
 
 const openCamera = async () => {
+  if (camPicked) await camPicked; // ?cam=N decides which camera before it opens
   const src = await startCamera(video, camChoice);
   if (camChoice && !src.fellBack) localStorage.setItem('mu-camera', JSON.stringify(camChoice)); // its id may be new
   return src;
@@ -102,15 +103,18 @@ const camShort = (l) => l.toUpperCase().replace(/\s*\([0-9a-f]{4}:[0-9a-f]{4}\)/
 const showCam = () => ($('#camera').textContent = `CAMERA // ${camChoice ? camShort(camChoice.label) : 'REAR'}`);
 showCam();
 const camParam = Number(new URLSearchParams(location.search).get('cam'));
-if (camParam >= 1) {
-  listCameras().then((cams) => {
-    const c = cams[camParam - 1];
-    if (c?.id) {
-      camChoice = c;
-      showCam();
-    }
-  });
-}
+const camPicked =
+  camParam >= 1
+    ? listCameras()
+        .then((cams) => {
+          const c = cams[camParam - 1];
+          if (c?.id) {
+            camChoice = c;
+            showCam();
+          }
+        })
+        .catch(() => {})
+    : null;
 $('#camera').addEventListener('click', async () => {
   const cams = (await listCameras({ unlock: true })).filter((c) => c.id);
   if (!cams.length) return log('NO CAMERAS LISTED', 'bad');

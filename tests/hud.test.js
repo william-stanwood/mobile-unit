@@ -477,6 +477,23 @@ test('CAMERA button steps through the cameras, is remembered, and ENGAGE opens t
   }
 });
 
+test('?autostart&cam=2 opens the second camera (the pick is made before the camera opens)', async () => {
+  const app = await openApp({ cameras: 2, query: 'autostart&cam=2' });
+  try {
+    const { page } = app;
+    await page.waitForSelector('body.live', { timeout: 20000 });
+    const { running, cams } = await page.evaluate(async () => ({
+      running: document.querySelector('#feed').srcObject.getVideoTracks()[0].label,
+      cams: (await navigator.mediaDevices.enumerateDevices()).filter((d) => d.kind === 'videoinput').map((d) => d.label),
+    }));
+    assert.equal(cams.length, 2);
+    assert.equal(running, cams[1]);
+    assert.deepEqual(app.errors, []);
+  } finally {
+    await app.close();
+  }
+});
+
 test('a remembered camera that is gone falls back to the rear camera', async () => {
   const app = await openApp({ init: () => localStorage.setItem('mu-camera', JSON.stringify({ id: 'gone', label: 'USB CAM' })) });
   try {
