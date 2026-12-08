@@ -104,7 +104,7 @@ Press `L` (or tap **VOICE**) to give it spoken commands. It listens one of two w
 | Say | Does |
 |---|---|
 | "flag" / "mark" | Flag the current frame |
-| "status" / "report" | Says what's in view: "2 vehicles, 1 pedestrian, 1 plate masked" |
+| "status" / "report" | Says what's in view, then the nearest vehicle or pedestrian and where: "2 vehicles, 1 pedestrian, 1 plate masked. Nearest: car, 20 degrees left, moving right" (bearing from the camera's axis, to 5 degrees) |
 | "mute" / "speak" | Callouts off / on |
 | "glasses", "style", "calibrate" | Same as `G`, `T`, `C` (browser recognition only) |
 | "stop listening" | Microphone off (browser recognition only; otherwise tap VOICE) |
@@ -242,7 +242,7 @@ The suite opens the app in headless Chromium with a fake camera. Most tests stub
 
 ## Status
 
-Working, and covered by 39 automated tests (see above). Testing so far has been in headless and desktop Chromium, with fake cameras playing synthetic scenes and a real street photo, at a phone-sized viewport. There, the real YOLO model takes 180–200 ms a pass on single-threaded WebAssembly, and the HUD holds 60 fps because detection runs in a worker. Served with `npm start` (cross-origin isolated, 4 threads) it takes about 87 ms. It has not been run on a real iPhone yet, so the 15+ fps target from the brief is unverified. Check the `DET` figure in the CAM line on the phone.
+Working, and covered by 40 automated tests (see above). Testing so far has been in headless and desktop Chromium, with fake cameras playing synthetic scenes and a real street photo, at a phone-sized viewport. There, the real YOLO model takes 180–200 ms a pass on single-threaded WebAssembly, and the HUD holds 60 fps because detection runs in a worker. Served with `npm start` (cross-origin isolated, 4 threads) it takes about 87 ms. It has not been run on a real iPhone yet, so the 15+ fps target from the brief is unverified. Check the `DET` figure in the CAM line on the phone.
 
 ## Ideas for next
 

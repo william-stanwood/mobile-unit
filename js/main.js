@@ -10,7 +10,7 @@ import { sunPosition, msUntilSunset, compass } from './sun.js';
 import { Hud } from './hud.js';
 import { Panels } from './panels.js';
 import { Plates, maskPlates } from './plates.js';
-import { Voice, Listener, callout } from './voice.js';
+import { Voice, Listener, callout, report } from './voice.js';
 import { SerialImu, imuAxes } from './imu.js';
 import { RateGovernor } from './governor.js';
 
@@ -711,10 +711,7 @@ function onVoiceCommand(cmd) {
 function statusLine() {
   const now = performance.now();
   const live = tracker.tracks.filter((t) => t.id != null && now - t.seen < 1500);
-  const n = (k) => live.filter((t) => t.kind === k).length;
-  const say = (count, word) => (count ? `${count} ${word}${count > 1 ? 's' : ''}` : null);
-  const parts = [say(n('veh'), 'vehicle'), say(n('ped'), 'pedestrian'), plates.list.length ? say(plates.list.length, 'plate') + ' masked' : null];
-  return parts.filter(Boolean).join(', ') || 'All clear';
+  return report(live, plates.list.length, videoFov()[0]);
 }
 
 // Crop the tracked box out of the full-resolution frame. Kept in memory only.

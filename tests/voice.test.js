@@ -56,6 +56,17 @@ test('voice: parser and callouts', async () => {
   assert.equal(callout({ kind: 'bio', short: 'TREE', box: [0, 0, 1, 1] }), null);
 });
 
+test('voice: status report gives counts, then the nearest thing with its bearing', async () => {
+  const { report } = await import('../js/voice.js');
+  assert.equal(report([], 0, 65), 'All clear');
+  const car = { kind: 'veh', short: 'CAR', box: [0.05, 0.45, 0.35, 0.15], moving: true, vx: 0.1 };
+  const ped = { kind: 'ped', short: 'PED', box: [0.48, 0.4, 0.05, 0.2], moving: false };
+  const tree = { kind: 'bio', short: 'TREE', box: [0, 0, 1, 1] };
+  // Car centre 0.225 of a 65-degree view: 17.9 degrees left, rounded to 20.
+  assert.equal(report([ped, car, tree], 1, 65), '1 vehicle, 1 pedestrian, 1 plate masked. Nearest: car, 20 degrees left, moving right');
+  assert.equal(report([ped], 0, 65), '1 pedestrian. Nearest: pedestrian, dead ahead');
+});
+
 test('voice: callouts speak only with an on-device voice; spoken commands flag and report', async () => {
   const app = await openApp({ dets: [CAR], query: 'voice', init: stubSpeech });
   try {
@@ -72,7 +83,7 @@ test('voice: callouts speak only with an on-device voice; spoken commands flag a
     await app.page.evaluate(() => RECS[0].say('flag'));
     await app.page.waitForFunction(() => document.querySelector('#export').textContent === 'EXPORT 01');
     await app.page.evaluate(() => RECS[0].say('status'));
-    await app.page.waitForFunction(() => SPOKEN.some((u) => u.text === '1 vehicle'));
+    await app.page.waitForFunction(() => SPOKEN.some((u) => /^1 vehicle(, 1 plate masked)?\. Nearest: car, \d+ degrees left/.test(u.text)));
     // "mute" turns callouts off and is remembered.
     await app.page.evaluate(() => RECS[0].say('mute'));
     assert.equal(await app.page.evaluate(() => [MU.voice.on, localStorage.getItem('mu-voice')].join()), 'false,0');

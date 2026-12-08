@@ -27,6 +27,24 @@ export function callout(t) {
   return { text: `${what}, ${where}`, key: `${t.kind}:${where}` };
 }
 
+// The answer to "status": counts, then the nearest vehicle or pedestrian with
+// its bearing from the camera's axis (to 5 degrees) and which way it moves.
+// tracks: confirmed tracks; plates: how many plates are masked right now;
+// hfov: the camera's horizontal field of view in degrees.
+export function report(tracks, plates, hfov) {
+  const n = (k) => tracks.filter((t) => t.kind === k).length;
+  const say = (count, word) => (count ? `${count} ${word}${count > 1 ? 's' : ''}` : null);
+  const counts = [say(n('veh'), 'vehicle'), say(n('ped'), 'pedestrian'), plates ? `${say(plates, 'plate')} masked` : null].filter(Boolean).join(', ');
+  const near = tracks.filter((t) => t.kind === 'veh' || t.kind === 'ped').sort((a, b) => b.box[2] * b.box[3] - a.box[2] * a.box[3])[0];
+  if (!near) return counts || 'All clear';
+  const what = SPOKEN[near.short] || String(near.cls || near.short).toLowerCase();
+  const b = (near.box[0] + near.box[2] / 2 - 0.5) * hfov;
+  const deg = Math.round(Math.abs(b) / 5) * 5;
+  const where = deg === 0 ? 'dead ahead' : `${deg} degrees ${b < 0 ? 'left' : 'right'}`;
+  const motion = near.moving ? `, moving ${near.vx >= 0 ? 'right' : 'left'}` : '';
+  return `${counts}. Nearest: ${what}, ${where}${motion}`;
+}
+
 export class Voice {
   constructor(synth = globalThis.speechSynthesis) {
     this.synth = synth;
