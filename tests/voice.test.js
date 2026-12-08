@@ -464,3 +464,29 @@ test('voice spotter: a training saved before "recent" existed is kept; only "rec
     await app.close();
   }
 });
+
+test('?rig=ear, never trained: training starts by itself and its prompts are spoken, each sample taken only after the prompt', async () => {
+  const stamp = () => {
+    const speak = speechSynthesis.speak;
+    speechSynthesis.speak = (u) => { speak.call(speechSynthesis, u); SPOKEN[SPOKEN.length - 1].at = performance.now(); };
+  };
+  const app = await openApp({
+    query: 'rig=ear',
+    audio: trainingTrack(),
+    init: [stubSpeech.toString(), 'stubSpeech({ recognition: "cloud-only" })', `(${stamp})()`].join(';'),
+  });
+  try {
+    await app.page.waitForFunction(() => SPOKEN.some((u) => u.text === 'Say status, 1 of 3'), null, { timeout: 60000 });
+    const said = await app.page.evaluate(() => SPOKEN.filter((u) => u.text.startsWith('Say ')));
+    assert.deepEqual(said.slice(0, 4).map((u) => u.text), ['Say flag, 1 of 3', 'Say flag, 2 of 3', 'Say flag, 3 of 3', 'Say status, 1 of 3']);
+    // The stub never fires onend, so a prompt this long counts as 3.1 s (the
+    // fallback estimate), then 0.7 s of quiet, before a sample can be taken.
+    // Without that wait the track's next word comes ~2.4 s later.
+    for (let i = 1; i < 4; i++) assert.ok(said[i].at - said[i - 1].at > 3500, `prompt ${i}: ${Math.round(said[i].at - said[i - 1].at)} ms after the last`);
+    assert.match(await app.page.textContent('#toast'), /^SAY "(FLAG|STATUS)" \/\/ \d OF 3$/);
+    await app.page.keyboard.press('Escape');
+    assert.deepEqual(app.errors, []);
+  } finally {
+    await app.close();
+  }
+});

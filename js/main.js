@@ -818,7 +818,14 @@ async function trainVoice({ missingOnly = false } = {}) {
   if (listener.busy) return;
   if (missingOnly) toast(`NEW COMMAND // ${listener.missing.join(', ').toUpperCase()}`, 2500);
   try {
-    const { ok, of } = await listener.train((cmd, n, of) => toast(`SAY "${cmd.toUpperCase()}" // ${n} OF ${of}`, 60000), { missingOnly });
+    // No screen (?nodraw): the prompts are spoken too, and each recording
+    // waits until the prompt has finished.
+    const prompt = (cmd, n, of) => {
+      toast(`SAY "${cmd.toUpperCase()}" // ${n} OF ${of}`, 60000);
+      if (CONFIG.display.nodraw) return voice.speakAndWait(`Say ${cmd}, ${n} of ${of}`);
+    };
+    const { ok, of } = await listener.train(prompt, { missingOnly });
+    if (CONFIG.display.nodraw) voice.speakAndWait(ok === of ? 'Voice trained' : `Voice trained, ${ok} of ${of} checks passed`);
     onListenState('off', true);
     toast(ok === of ? 'VOICE TRAINED // LISTENING' : `VOICE TRAINED // ${ok}/${of} CHECKS OK // K TO RETRAIN`, 3000);
     await listener.start();

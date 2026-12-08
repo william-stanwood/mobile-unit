@@ -101,6 +101,30 @@ export class Voice {
   // Say it now or not at all: a callout is only useful while it is current.
   // gap: don't repeat the same key within this many ms. force: say it even if
   // callouts are off or something else is being said (replies to the user).
+  // Speak and resolve once it has finished (onend, or a time estimate if the
+  // browser never fires it). Waits for anything already being said. For the
+  // voice-training prompts, which must not be recorded as the sample.
+  async speakAndWait(text, maxMs = 6000) {
+    const voice = this.voice;
+    if (!this.synth || !voice) return false;
+    for (let i = 0; i < 40 && this.synth.speaking; i++) await new Promise((r) => setTimeout(r, 150));
+    return new Promise((resolve) => {
+      const u = new SpeechSynthesisUtterance(text);
+      u.voice = voice;
+      u.lang = voice.lang;
+      u.rate = 1.1;
+      let timer = null;
+      const done = () => {
+        clearTimeout(timer);
+        resolve(true);
+      };
+      timer = setTimeout(done, Math.min(maxMs, 1500 + 100 * text.length)); // only if onend never comes
+      u.onend = done;
+      u.onerror = done;
+      this.synth.speak(u);
+    });
+  }
+
   say(text, { key = text, gap = 8000, force = false } = {}) {
     if (!this.synth || (!this.on && !force)) return false;
     const voice = this.voice;
@@ -192,6 +216,10 @@ export function parseCommand(text) {
 // 2. otherwise the trained spotter in kws.js: you say each command three
 //    times once, then it matches what you say against those.
 // If neither is possible, start() returns 'untrained' and nothing listens.
+// After a spoken prompt: a word ends after 300 ms of quiet (kws.js Segmenter),
+// so wait a little longer before listening for the sample.
+const PROMPT_SETTLE_MS = 700;
+
 const SPOTTER_CMD = { flag: 'flag', status: 'status', mute: 'mute', speak: 'unmute', recent: 'recent' };
 
 export class Listener {
@@ -310,6 +338,9 @@ export class Listener {
   // check that the commands sound different enough); rejects if cancelled.
   // missingOnly: keep the commands already trained and record only the ones
   // added since (a training saved before "recent" existed).
+  // If prompt returns a promise (a spoken prompt), nothing is taken until it
+  // has finished and the room has been quiet for a moment: the prompt coming
+  // out of the speaker must not become the recording.
   async train(prompt, { missingOnly = false } = {}) {
     if (this.busy) throw new Error('busy');
     if (this.on) this.stop();
@@ -324,7 +355,12 @@ export class Listener {
       for (const cmd of todo) {
         t[cmd] = [];
         for (let n = 1; n <= KWS_REPEATS; n++) {
-          prompt(cmd, n, KWS_REPEATS);
+          take = null;
+          const said = prompt(cmd, n, KWS_REPEATS);
+          if (said?.then) {
+            await said;
+            await new Promise((r) => setTimeout(r, PROMPT_SETTLE_MS));
+          }
           t[cmd].push(
             await new Promise((resolve, reject) => {
               take = resolve;
