@@ -1,3 +1,5 @@
+import { Spotter, openMic, features, KWS_COMMANDS, KWS_REPEATS } from './kws.js';
+
 // Voice: spoken callouts and spoken commands, both kept on the device.
 //
 // Callouts use only voices the browser marks localService (synthesised on the
@@ -7,7 +9,8 @@
 // Commands use the Web Speech API only with processLocally = true, after the
 // browser confirms on-device recognition for the language. Browsers without it
 // (in Dec 2026: Chrome on Android, Safari on iOS) would stream the microphone
-// to a server, so there the unit says so and does not listen at all.
+// to a server, so there the unit never uses it; it uses the trained spotter in
+// kws.js instead, which runs in the page.
 
 const SPOKEN = {
   CAR: 'car', TAXI: 'taxi', LIMO: 'limo', VAN: 'van', TRUCK: 'truck', BUS: 'bus',
@@ -78,13 +81,29 @@ export function parseCommand(text) {
   return null;
 }
 
+// Listens for commands two ways, both on the device:
+// 1. the browser's own speech recognition, if it promises to run it locally
+//    (desktop Chrome/Edge 139+, Firefox 160+);
+// 2. otherwise the trained spotter in kws.js: you say each command three
+//    times once, then it matches what you say against those.
+// If neither is possible, start() returns 'untrained' and nothing listens.
+const SPOTTER_CMD = { flag: 'flag', status: 'status', mute: 'mute', speak: 'unmute' };
+
 export class Listener {
-  constructor(lang, onCommand, onState) {
+  constructor(lang, onCommand, onState, store = globalThis.localStorage) {
     this.lang = lang;
     this.onCommand = onCommand;
     this.onState = onState;
-    this.rec = null;
+    this.store = store;
+    this.rec = null; // browser recogniser
+    this.mic = null; // spotter's microphone
     this.on = false;
+    this.cancelTraining = null;
+    let saved = null;
+    try {
+      saved = JSON.parse(store?.getItem('mu-kws') || 'null');
+    } catch {}
+    this.spotter = Spotter.fromJSON(saved);
   }
 
   // 'available', 'downloadable', 'downloading', 'unavailable', or 'unsupported'
@@ -99,7 +118,8 @@ export class Listener {
     }
   }
 
-  // Call from a key press or tap: installing the language pack needs one.
+  // Call from a key press or tap: installing a language pack or opening the
+  // microphone needs one. Returns 'listening', 'untrained', 'downloading' or 'error'.
   async start() {
     let s = await this.status();
     if (s === 'downloadable') {
@@ -107,7 +127,13 @@ export class Listener {
       const ok = await globalThis.SpeechRecognition.install({ langs: [this.lang], processLocally: true }).catch(() => false);
       s = ok ? await this.status() : 'unavailable';
     }
-    if (s !== 'available') return s;
+    if (s === 'available') return this.startBrowser();
+    if (s === 'downloading') return s;
+    if (this.spotter.trained) return this.startSpotter();
+    return 'untrained';
+  }
+
+  startBrowser() {
     const rec = new globalThis.SpeechRecognition();
     rec.processLocally = true;
     rec.lang = this.lang;
@@ -134,14 +160,68 @@ export class Listener {
     this.rec = rec;
     this.on = true;
     rec.start();
-    this.onState('listening');
+    this.onState('listening', 'browser');
     return 'listening';
+  }
+
+  async startSpotter() {
+    try {
+      this.mic = await openMic((x, sr) => {
+        const m = this.spotter.match(features(x, sr));
+        if (m.cmd) this.onCommand(SPOTTER_CMD[m.cmd], m.cmd);
+      });
+    } catch (e) {
+      this.onState('error', e.name || 'mic');
+      return 'error';
+    }
+    this.on = true;
+    this.onState('listening', 'spotter');
+    return 'listening';
+  }
+
+  // Record each command KWS_REPEATS times. prompt(cmd, n, of) shows what to
+  // say. Resolves with how many recordings the others recognise (a quick
+  // check that the commands sound different enough); rejects if cancelled.
+  async train(prompt) {
+    if (this.on) this.stop();
+    let take = null;
+    const mic = await openMic((x, sr) => take?.(features(x, sr)));
+    this.onState('training');
+    const t = {};
+    try {
+      for (const cmd of KWS_COMMANDS) {
+        t[cmd] = [];
+        for (let n = 1; n <= KWS_REPEATS; n++) {
+          prompt(cmd, n, KWS_REPEATS);
+          t[cmd].push(
+            await new Promise((resolve, reject) => {
+              take = resolve;
+              this.cancelTraining = () => reject(new Error('cancelled'));
+            }),
+          );
+        }
+      }
+    } finally {
+      take = null;
+      this.cancelTraining = null;
+      mic.close();
+    }
+    this.spotter = new Spotter(t);
+    this.store?.setItem('mu-kws', JSON.stringify(this.spotter.toJSON()));
+    return this.spotter.selfCheck();
+  }
+
+  forget() {
+    this.store?.removeItem('mu-kws');
+    this.spotter = new Spotter();
   }
 
   stop() {
     this.on = false;
     this.rec?.stop();
     this.rec = null;
+    this.mic?.close();
+    this.mic = null;
     this.onState('off');
   }
 }

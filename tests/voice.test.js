@@ -3,6 +3,9 @@
 // see exactly what would be said and whether the microphone would be used.
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
 const { openApp } = require('./helpers');
 
 const CAR = { class: 'car', score: 0.88, box: [0.05, 0.45, 0.35, 0.15] };
@@ -81,15 +84,113 @@ test('voice: callouts speak only with an on-device voice; spoken commands flag a
   }
 });
 
-test('voice: no on-device voice means silence; server-only recognition is never started', async () => {
+test('voice: no on-device voice means silence; server-only recognition is never started, training is offered', async () => {
   const app = await openApp({ init: [stubSpeech.toString(), 'stubSpeech({ localVoice: false, recognition: "cloud-only" })'].join(';') });
   try {
     await app.engage();
     await app.page.keyboard.press('v');
     await app.page.waitForFunction(() => document.querySelector('#toast').textContent.includes('NO ON-DEVICE VOICE'));
+    // No on-device recognition and nothing trained: L starts training instead.
     await app.page.keyboard.press('l');
-    await app.page.waitForFunction(() => document.querySelector('#toast').textContent.includes('NEED ON-DEVICE SPEECH'));
-    assert.deepEqual(await app.page.evaluate(() => [SPOKEN.length, RECS.length, MU.voice.on]), [0, 0, false]);
+    await app.page.waitForFunction(() => document.querySelector('#toast').textContent.includes('SAY "FLAG" // 1 OF 3'));
+    assert.equal(await app.page.textContent('#voice'), 'TRAINING');
+    await app.page.keyboard.press('Escape');
+    await app.page.waitForFunction(() => document.querySelector('#toast').textContent === 'TRAINING CANCELLED');
+    assert.deepEqual(await app.page.evaluate(() => [SPOKEN.length, RECS.length, MU.voice.on, MU.hud.listening]), [0, 0, false, false]);
+    assert.deepEqual(app.errors, []);
+  } finally {
+    await app.close();
+  }
+});
+
+// ---------------------------------------------------------------- trained spotter
+
+const VOICE_DIR = path.join(__dirname, 'fixtures', 'voice');
+function readWav(name) {
+  const b = fs.readFileSync(path.join(VOICE_DIR, `${name}.wav`));
+  const sr = b.readUInt32LE(24);
+  const at = b.indexOf('data') + 8;
+  const x = new Float32Array((b.length - at) / 2);
+  for (let i = 0; i < x.length; i++) x[i] = b.readInt16LE(at + 2 * i) / 32768;
+  return { x, sr };
+}
+// Run a recording through the same segmenter the microphone uses.
+async function utterance(name) {
+  const { Segmenter, features } = await import('../js/kws.js');
+  const { x, sr } = readWav(name);
+  const got = [];
+  const seg = new Segmenter(sr, (s) => got.push(s));
+  seg.push(x);
+  seg.push(new Float32Array(sr)); // trailing silence ends the last word
+  assert.equal(got.length, 1, `${name}: one utterance`);
+  return features(got[0], sr);
+}
+
+test('voice spotter: trained on 3 recordings per command, it gets held-out ones right (incl. 12 dB noise) and ignores other words', async () => {
+  const { Spotter, KWS_COMMANDS } = await import('../js/kws.js');
+  const t = {};
+  for (const c of KWS_COMMANDS) t[c] = await Promise.all([1, 2, 3].map((i) => utterance(`${c}-train${i}`)));
+  const sp = new Spotter(t);
+  assert.deepEqual(sp.selfCheck(), { ok: 12, of: 12 });
+  for (const c of KWS_COMMANDS) {
+    for (const i of [1, 2, 3]) assert.equal(sp.match(await utterance(`${c}-test${i}`)).cmd, c, `${c}-test${i}`);
+  }
+  for (const w of ['hello', 'banana', 'seven', 'glasses', 'what-time-is-it']) {
+    assert.equal(sp.match(await utterance(`other-${w}`)).cmd, null, w);
+  }
+  // Survives a save and load.
+  const back = Spotter.fromJSON(JSON.parse(JSON.stringify(sp.toJSON())));
+  assert.equal(back.match(await utterance('status-test2')).cmd, 'status');
+});
+
+// One WAV that says the 12 training words in order with gaps, at 16 kHz.
+function trainingTrack() {
+  const parts = [];
+  const gap = (s) => parts.push(new Float32Array(Math.round(16000 * s)));
+  gap(1.5);
+  for (const c of ['flag', 'status', 'mute', 'speak']) {
+    for (const i of [1, 2, 3]) {
+      const { x, sr } = readWav(`${c}-train${i}`);
+      const y = new Float32Array(Math.round((x.length * 16000) / sr));
+      for (let j = 0; j < y.length; j++) y[j] = x[Math.min(x.length - 1, Math.round((j * sr) / 16000))];
+      parts.push(y);
+      gap(0.9);
+    }
+  }
+  gap(1);
+  const n = parts.reduce((a, p) => a + p.length, 0);
+  const b = Buffer.alloc(44 + 2 * n);
+  b.write('RIFF', 0); b.writeUInt32LE(36 + 2 * n, 4); b.write('WAVEfmt ', 8);
+  b.writeUInt32LE(16, 16); b.writeUInt16LE(1, 20); b.writeUInt16LE(1, 22);
+  b.writeUInt32LE(16000, 24); b.writeUInt32LE(32000, 28); b.writeUInt16LE(2, 32); b.writeUInt16LE(16, 34);
+  b.write('data', 36); b.writeUInt32LE(2 * n, 40);
+  let o = 44;
+  for (const p of parts) for (const v of p) { b.writeInt16LE(Math.max(-32768, Math.min(32767, Math.round(v * 32767))), o); o += 2; }
+  const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'mu-voice-')), 'train.wav');
+  fs.writeFileSync(file, b);
+  return file;
+}
+
+test('voice spotter in the app: K trains from the microphone, then saying "flag" flags a frame', async () => {
+  const app = await openApp({
+    audio: trainingTrack(),
+    init: [stubSpeech.toString(), 'stubSpeech({ recognition: "cloud-only" })'].join(';'),
+  });
+  try {
+    await app.engage();
+    await app.page.keyboard.press('k');
+    await app.page.waitForFunction(() => document.querySelector('#toast').textContent.startsWith('VOICE TRAINED'), null, { timeout: 60000 });
+    const trained = await app.page.evaluate(() => [document.querySelector('#toast').textContent, Object.keys(JSON.parse(localStorage.getItem('mu-kws')))]);
+    assert.equal(trained[0], 'VOICE TRAINED // LISTENING', 'every recording recognised by the others');
+    assert.deepEqual(trained[1], ['flag', 'status', 'mute', 'speak']);
+    // Listening starts by itself; the track loops, and its "flag"s flag frames.
+    await app.page.waitForFunction(() => MU.listener.on && MU.hud.listening);
+    await app.page.waitForFunction(() => /EXPORT 0[1-9]/.test(document.querySelector('#export').textContent), null, { timeout: 60000 });
+    assert.equal(await app.page.evaluate(() => RECS.length), 0, 'no server recogniser');
+    // Shift+K forgets the training.
+    await app.page.keyboard.press('L');
+    await app.page.keyboard.press('K');
+    assert.equal(await app.page.evaluate(() => localStorage.getItem('mu-kws')), null);
     assert.deepEqual(app.errors, []);
   } finally {
     await app.close();

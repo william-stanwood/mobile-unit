@@ -72,7 +72,8 @@ Then open `https://192.168.1.23:8080` on the phone. On an iPhone you also have t
 | `C` | In glasses mode: calibrate. A grid shows where the camera's picture lands; move it with the arrows (Shift for bigger steps), resize with `+`/`-`, `0` resets, `C` saves |
 | `PageDown` / `PageUp` | Flag (what a Bluetooth presentation clicker sends) |
 | `V` | Spoken callouts on or off ("car, left", "pedestrian, ahead"), remembered on the device |
-| `L` | Listen for spoken commands on or off (only where speech can be recognised on the device, see below) |
+| `L` | Listen for spoken commands on or off (see Voice below) |
+| `K` / `Shift+K` | Train the voice commands again / delete the training |
 | `Space` | Pause or play a loaded clip, so you can stop on a mistake and flag it |
 
 ### Wearing it (reflector or display glasses)
@@ -92,17 +93,20 @@ Glasses mode is built for looking at the phone through a beam splitter, a birdba
 
 Press `V` and the unit speaks new vehicles and pedestrians as they're confirmed: "car, left", "bus, ahead", "pedestrian, right". It won't repeat the same thing within 6 seconds, and a callout that can't be said now is dropped rather than queued. It only uses voices the browser marks as on-device. If there isn't one, it stays silent rather than send the text to a cloud voice.
 
-Press `L` to give it spoken commands. Say a short phrase, or start a longer one with "unit" ("unit, status report"):
+Press `L` (or tap **VOICE**) to give it spoken commands. It listens one of two ways, both on the device:
+
+1. **The browser's own recognition**, but only where it can run on the device (`processLocally`, checked before the microphone opens): desktop Chrome and Edge 139+ and Firefox 160+ in December 2026. Say a short phrase, or start a longer one with "unit" ("unit, status report").
+2. **Everywhere else, including phones, a recogniser you train.** Chrome on Android and Safari on iOS only offer server-side recognition, which the unit never uses. The first time you tap VOICE there, it asks you to say each of four commands three times: **flag, status, mute, speak**. It keeps a compact acoustic fingerprint of each (MFCC features, not audio) in the browser's storage and matches what you say against them. Do the training somewhere quiet, in the voice you'll use. Hold VOICE (or press `K`) to train again; `Shift+K` deletes the training; `Esc` cancels it.
 
 | Say | Does |
 |---|---|
 | "flag" / "mark" | Flag the current frame |
 | "status" / "report" | Says what's in view: "2 vehicles, 1 pedestrian, 1 plate masked" |
 | "mute" / "speak" | Callouts off / on |
-| "glasses", "style", "calibrate" | Same as `G`, `T`, `C` |
-| "stop listening" | Microphone off |
+| "glasses", "style", "calibrate" | Same as `G`, `T`, `C` (browser recognition only) |
+| "stop listening" | Microphone off (browser recognition only; otherwise tap VOICE) |
 
-Commands only run on **on-device speech recognition** (`processLocally`), checked before the microphone is opened. In December 2026 that means desktop Chrome and Edge 139+ and Firefox 160+. It does *not* include Chrome on Android or Safari on iOS: their recognition sends audio to a server, so on a phone the unit says `VOICE COMMANDS NEED ON-DEVICE SPEECH` and doesn't listen. While it listens, the HUD shows `● MIC // ON-DEVICE`.
+While the microphone is open, the HUD shows `● MIC // ON-DEVICE` and the VOICE button lights up. Audio is processed as it arrives and dropped; it is never recorded or sent.
 
 ## Collecting real-world data: FLAG and EXPORT
 
@@ -170,6 +174,7 @@ Plain HTML, CSS and JavaScript modules. There is no build step.
 ├── js/yolo.js        YOLOv8n Open Images over ONNX Runtime Web: preprocessing, decode, NMS, class map
 ├── js/plates.js      plate masks for the HUD, thumbnails and flagged frames
 ├── js/voice.js       spoken callouts (on-device voices) and spoken commands (on-device recognition)
+├── js/kws.js         trainable command spotter for browsers without on-device recognition: MFCC, DTW, voice activity
 ├── js/tracker.js     IoU tracking, IDs, re-identification, PARKED/MOVING
 ├── js/flags.js       flagged-frame storage (IndexedDB) and ZIP export
 ├── js/analyze.js     downscaled frame, vehicle colour, sky/grass/tree/cabin cues
@@ -197,15 +202,15 @@ npx playwright install chromium   # once
 npm test
 ```
 
-The suite opens the app in headless Chromium with a fake camera. Most tests stub the detector so results are repeatable: COCO-SSD tests feed boxes through a fake TensorFlow.js, and YOLO tests feed a fake model output through a fake ONNX Runtime. One test runs the real YOLO model on [`tests/fixtures/street.jpg`](tests/fixtures/) and checks that it finds a vehicle and people. It covers boot, the status bar, the operator rule, recent reads, flag/export, plate masking, the detector fallback, mode switching, glasses mode with calibration and the lens patch, and voice: the speech APIs are stubbed so the tests can check that only an on-device voice speaks and that server-only recognition is never started.
+The suite opens the app in headless Chromium with a fake camera. Most tests stub the detector so results are repeatable: COCO-SSD tests feed boxes through a fake TensorFlow.js, and YOLO tests feed a fake model output through a fake ONNX Runtime. One test runs the real YOLO model on [`tests/fixtures/street.jpg`](tests/fixtures/) and checks that it finds a vehicle and people. It covers boot, the status bar, the operator rule, recent reads, flag/export, plate masking, the detector fallback, mode switching, glasses mode with calibration and the lens patch, and voice: the speech APIs are stubbed so the tests can check that only an on-device voice speaks and that server-only recognition is never started. The trainable spotter is tested on synthetic speech (`tests/fixtures/voice`, made with espeak-ng): held-out recordings, some in traffic-like noise, must all be recognised and other words ignored, and one test trains it in the app through a fake microphone and then flags a frame by voice.
 
 ## Status
 
-Working, and covered by 19 automated tests (see above). Testing so far has been in headless and desktop Chromium, with fake cameras playing synthetic scenes and a real street photo, at a phone-sized viewport. There, the real YOLO model takes 180–200 ms a pass on single-threaded WebAssembly, and the HUD holds 60 fps because detection runs in a worker. It has not been run on a real iPhone yet, so the 15+ fps target from the brief is unverified. Check the `DET` figure in the CAM line on the phone.
+Working, and covered by 21 automated tests (see above). Testing so far has been in headless and desktop Chromium, with fake cameras playing synthetic scenes and a real street photo, at a phone-sized viewport. There, the real YOLO model takes 180–200 ms a pass on single-threaded WebAssembly, and the HUD holds 60 fps because detection runs in a worker. It has not been run on a real iPhone yet, so the 15+ fps target from the brief is unverified. Check the `DET` figure in the CAM line on the phone.
 
 ## Ideas for next
 
 - Zero-shot make/model labels with a small CLIP-style model (brief step 4, "later").
 - Fine-tune the YOLO model on your flagged frames (correct the boxes in CVAT, train with Ultralytics, export to ONNX the same way as in `models/README.md`).
 - Record the composited HUD and video to a file with `canvas.captureStream()` and `MediaRecorder`, so REC actually records.
-- Voice commands on phones: phone browsers have no on-device speech recognition, so this needs a small keyword-spotting model run in the page (the same ONNX runtime would do), or a thin native wrapper.
+- A neural keyword spotter (small ONNX model) for speaker-independent voice commands, if the trained one proves too fussy outdoors.

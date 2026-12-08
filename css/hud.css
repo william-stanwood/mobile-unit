@@ -291,6 +291,7 @@ body.live #boot { display: none; }
 #flag:active, #flag.hit { background: rgba(var(--red-rgb), 0.45); }
 #export:disabled { opacity: 0.35; cursor: default; }
 #export.ready { border-color: var(--green); color: var(--green); }
+#voice.on { border-color: rgba(var(--red-rgb), 0.9); color: rgb(var(--red-rgb)); }
 
 #toast {
   position: absolute;

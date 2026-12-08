@@ -86,7 +86,13 @@ const ORT_DIST = path.join(ROOT, 'node_modules', 'onnxruntime-web', 'dist');
 async function openApp(options = {}) {
   const server = await serve();
   const browser = await chromium.launch({
-    args: ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream', '--enable-unsafe-swiftshader'],
+    args: [
+      '--use-fake-ui-for-media-stream',
+      '--use-fake-device-for-media-stream',
+      '--enable-unsafe-swiftshader',
+      // audio: a WAV file played (looped) as the microphone
+      ...(options.audio ? [`--use-file-for-fake-audio-capture=${options.audio}`] : []),
+    ],
   });
   const context = await browser.newContext({
     viewport: { width: 390, height: 844 },
@@ -94,7 +100,7 @@ async function openApp(options = {}) {
     hasTouch: true,
     acceptDownloads: true,
     geolocation: { latitude: 41.59, longitude: -93.62, accuracy: 5 },
-    permissions: ['geolocation', 'camera'],
+    permissions: ['geolocation', 'camera', 'microphone'],
     timezoneId: 'America/Chicago',
   });
   const page = await context.newPage();

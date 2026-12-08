@@ -244,6 +244,21 @@ new FlagStore()
 
 $('#flag').addEventListener('click', requestFlag);
 $('#export').addEventListener('click', onExportTap);
+// VOICE: tap to listen or stop; hold to train again.
+let voiceHold = 0;
+$('#voice').addEventListener('pointerdown', () => {
+  voiceHold = setTimeout(() => {
+    voiceHold = -1;
+    trainVoice();
+  }, 800);
+});
+$('#voice').addEventListener('pointerup', () => clearTimeout(voiceHold));
+$('#voice').addEventListener('click', () => {
+  if (voiceHold === -1) return void (voiceHold = 0);
+  if (listener.cancelTraining) return listener.cancelTraining();
+  toggleListening();
+});
+$('#voice').addEventListener('contextmenu', (e) => e.preventDefault());
 addEventListener('keydown', (e) => {
   if (!engaged || e.target.closest?.('input, textarea')) return;
   if (hud.calibrating) return void calibKey(e);
@@ -257,7 +272,13 @@ addEventListener('keydown', (e) => {
   if (e.key === 't' || e.key === 'T') toggleTheme();
   if (e.key === 'g' || e.key === 'G') setGlasses(!document.body.classList.contains('glasses'));
   if (e.key === 'v' || e.key === 'V') setVoice(!voice.on);
-  if (e.key === 'l' || e.key === 'L') (listener.on ? listener.stop() : startListening());
+  if (e.key === 'l' || e.key === 'L') toggleListening();
+  if (e.key === 'k' && !listener.cancelTraining) trainVoice();
+  if (e.key === 'K') {
+    listener.forget();
+    toast('VOICE TRAINING DELETED');
+  }
+  if (e.key === 'Escape') listener.cancelTraining?.();
   if (e.key === ' ' && source?.kind === 'clip') {
     e.preventDefault();
     video.paused ? video.play() : video.pause();
@@ -391,12 +412,12 @@ async function onExportTap() {
 const pad2 = (n) => String(n).padStart(2, '0');
 
 let toastTimer = 0;
-function toast(msg) {
+function toast(msg, ms = 1600) {
   const el = $('#toast');
   el.textContent = msg;
   el.classList.add('show');
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => el.classList.remove('show'), 1600);
+  toastTimer = setTimeout(() => el.classList.remove('show'), ms);
 }
 
 function onConfirm(t) {
@@ -418,19 +439,40 @@ function setVoice(on) {
   }
 }
 
+// Starts listening; without on-device recognition and before any training,
+// this starts the training instead.
 async function startListening() {
   const r = await listener.start();
-  if (r === 'listening') return;
+  if (r === 'untrained') return trainVoice();
   if (r === 'downloading') toast('ON-DEVICE SPEECH STILL DOWNLOADING // TRY AGAIN SOON');
-  else toast('VOICE COMMANDS NEED ON-DEVICE SPEECH // NOT IN THIS BROWSER');
+}
+
+const toggleListening = () => (listener.on ? listener.stop() : startListening());
+
+// Say each command three times. Before mounting the glasses: the prompts are
+// on the phone screen.
+async function trainVoice() {
+  if (listener.cancelTraining) return;
+  try {
+    const { ok, of } = await listener.train((cmd, n, of) => toast(`SAY "${cmd.toUpperCase()}" // ${n} OF ${of}`, 60000));
+    onListenState('off', true);
+    toast(ok === of ? 'VOICE TRAINED // LISTENING' : `VOICE TRAINED // ${ok}/${of} CHECKS OK // K TO RETRAIN`, 3000);
+    await listener.start();
+  } catch (e) {
+    onListenState('off', true);
+    toast(e.message === 'cancelled' ? 'TRAINING CANCELLED' : `MIC OFF // ${String(e.name || e.message).toUpperCase()}`);
+  }
 }
 
 function onListenState(s, detail) {
-  hud.listening = s === 'listening';
-  if (s === 'listening') toast('LISTENING // ON-DEVICE');
+  hud.listening = s === 'listening' || s === 'training';
+  const btn = $('#voice');
+  btn.classList.toggle('on', hud.listening);
+  btn.textContent = s === 'training' ? 'TRAINING' : hud.listening ? 'VOICE // ON' : 'VOICE';
+  if (s === 'listening') toast(detail === 'spotter' ? 'LISTENING // TRAINED COMMANDS' : 'LISTENING // ON-DEVICE');
   else if (s === 'installing') toast('DOWNLOADING ON-DEVICE SPEECH...');
   else if (s === 'error') toast(`MIC OFF // ${String(detail).toUpperCase()}`);
-  else if (s === 'off') toast('NOT LISTENING');
+  else if (s === 'off' && !detail) toast('NOT LISTENING');
 }
 
 function onVoiceCommand(cmd) {
