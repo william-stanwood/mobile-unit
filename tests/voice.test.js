@@ -227,6 +227,58 @@ test('?rig=ear: a camera that stops sending frames (track still live) is spoken,
   }
 });
 
+test('looming: time to contact from how fast a box grows (Lee 1976)', async () => {
+  const { timeToContact } = await import('../js/tracker.js');
+  // 13 heights 100 ms apart, growing at `rate` per second.
+  const grow = (rate) => Array.from({ length: 13 }, (_, i) => [i * 100, 0.1 * Math.exp((rate * i) / 10)]);
+  assert.ok(Math.abs(timeToContact(grow(0.5)) - 2) < 0.01, 'e^0.5t: 2 s');
+  assert.equal(timeToContact(grow(0)), Infinity, 'steady');
+  assert.equal(timeToContact(grow(-0.3)), Infinity, 'going away');
+  assert.equal(timeToContact(grow(0.5).slice(0, 3)), Infinity, 'too little history');
+});
+
+// Grows the stub car about its centre at `rate` per second for `ms`.
+function loom(rate, ms) {
+  const [x, y, w, h] = [0.05, 0.35, 0.12, 0.08];
+  const t0 = performance.now();
+  const id = setInterval(() => {
+    const t = (performance.now() - t0) / 1000;
+    if (t * 1000 > ms) return clearInterval(id);
+    const k = Math.exp(rate * t);
+    MU_STUB_DETS = [{ class: 'car', score: 0.88, box: [x + (w - w * k) / 2, y + (h - h * k) / 2, w * k, h * k] }];
+  }, 50);
+}
+
+test('?approach: a car whose box grows fast is called out once as approaching; a still car, or no ?approach, is not', async () => {
+  const still = { class: 'car', score: 0.88, box: [0.05, 0.35, 0.12, 0.08] };
+  for (const query of ['voice&approach', 'voice']) {
+    const app = await openApp({ dets: [still], query, init: stubSpeech });
+    try {
+      await app.engage();
+      await app.page.waitForFunction(() => SPOKEN.some((u) => u.text === 'car, left'), null, { timeout: 30000 });
+      await app.page.waitForTimeout(2500);
+      const approaching = () => app.page.evaluate(() => SPOKEN.filter((u) => /approaching/.test(u.text)).map((u) => u.text));
+      assert.deepEqual(await approaching(), [], 'a still car');
+      await app.page.evaluate(`(${loom})(0.15, 2000)`); // slowly nearer: time to contact ~7 s
+      await app.page.waitForTimeout(2500);
+      assert.deepEqual(await approaching(), [], 'a slow closer');
+      await app.page.evaluate(`(${loom})(0.6, 3000)`); // time to contact 1.7 s
+      if (query === 'voice') {
+        await app.page.waitForTimeout(4000);
+        assert.deepEqual(await approaching(), [], 'off without ?approach');
+      } else {
+        await app.page.waitForFunction(() => SPOKEN.some((u) => u.text === 'car approaching, left'), null, { timeout: 6000 });
+        assert.match(await app.page.textContent('#boot-log'), /APPROACHING \/\/ CAR APPROACHING, LEFT \/\/ [12]\.\d S/);
+        await app.page.waitForTimeout(2500);
+        assert.deepEqual(await approaching(), ['car approaching, left'], 'once per approach');
+      }
+      assert.deepEqual(app.errors, []);
+    } finally {
+      await app.close();
+    }
+  }
+});
+
 test('?rig=ear: camera off at start, then on, then pulled and back: each is spoken, nothing seen while it is off', async () => {
   const app = await openApp({ dets: [CAR], query: 'rig=ear', init: [stubSpeech.toString(), killSwitch.toString(), 'stubSpeech(); killSwitch()'].join(';') });
   try {

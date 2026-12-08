@@ -557,6 +557,7 @@ async function detectLoop() {
       last = t;
       detInterval = detInterval ? detInterval * 0.9 + gap * 0.1 : gap;
       tracker.update(dets, now, detInterval);
+      if (CONFIG.voice.approach) approachCheck();
       for (const tr of tracker.tracks) if (tr.seen === now) settle(tr, turn);
       for (const tr of tracker.tracks) if (tr.kind === 'veh' && plates.within(tr.box)) tr.plateSeen = now;
     } else {
@@ -826,6 +827,30 @@ function toast(msg, ms = 1600) {
   el.classList.add('show');
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => el.classList.remove('show'), ms);
+}
+
+// ?approach: a vehicle due to reach the camera within APPROACH_S seconds, by
+// how fast its box grows (tracker.js timeToContact), is called out at once,
+// cutting in over other speech: "car approaching, left". Once per approach:
+// it can be said again only after it has eased off past CLEAR_S. A box cut
+// off by the bottom edge stops growing honestly, so it isn't judged.
+const APPROACH_S = 3;
+const CLEAR_S = 6;
+function approachCheck() {
+  for (const t of tracker.tracks) {
+    if (t.kind !== 'veh' || t.id == null || t.ttc == null) continue;
+    if (t.approaching) {
+      if (t.ttc > CLEAR_S) t.approaching = false;
+      continue;
+    }
+    if (t.ttc >= APPROACH_S || t.box[1] + t.box[3] > 0.98) continue;
+    t.approaching = true;
+    const c = callout(t);
+    const text = c.text.replace(', ', ' approaching, ');
+    log(`APPROACHING // ${text.toUpperCase()} // ${t.ttc.toFixed(1)} S`, 'bad');
+    toast(text.toUpperCase());
+    if (voice.on && voice.say(text, { key: `approach:${t.id}`, gap: 4000, force: true })) cue?.play(c.pan, c.kind);
+  }
 }
 
 function onConfirm(t) {

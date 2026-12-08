@@ -27,6 +27,28 @@ function median(list) {
   return s[Math.floor(s.length / 2)];
 }
 
+// Looming: how fast a box grows says how soon the thing reaches the camera,
+// without knowing its size, distance or speed. Time to contact is
+// tau = h / (dh/dt), the inverse of the rate of expansion (Lee 1976,
+// Perception 5:437-459, doi:10.1068/p050437). Fitted as the least-squares
+// slope of ln(height) over the last LOOM_MS, so one jumpy box doesn't count.
+// hist: [[ms, height], ...]. Infinity: not enough history, or not growing.
+export const LOOM_MS = 1200;
+export function timeToContact(hist) {
+  if (hist.length < 4 || hist.at(-1)[0] - hist[0][0] < LOOM_MS * 0.6) return Infinity;
+  const pts = hist.map(([ms, h]) => [ms / 1000, Math.log(Math.max(1e-4, h))]);
+  const mt = pts.reduce((a, p) => a + p[0], 0) / pts.length;
+  const mh = pts.reduce((a, p) => a + p[1], 0) / pts.length;
+  let num = 0;
+  let den = 0;
+  for (const [t, h] of pts) {
+    num += (t - mt) * (h - mh);
+    den += (t - mt) ** 2;
+  }
+  const rate = den > 0 ? num / den : 0; // per second
+  return rate > 0.01 ? 1 / rate : Infinity; // under 1 %/s: not approaching (and float noise)
+}
+
 export class Tracker {
   constructor(cfg, onConfirm) {
     this.cfg = cfg;
@@ -80,6 +102,9 @@ export class Tracker {
       t.box = d.box;
       t.seen = now;
       t.hits++;
+      (t.hist ??= []).push([now, d.box[3]]);
+      while (now - t.hist[0][0] > LOOM_MS) t.hist.shift();
+      t.ttc = timeToContact(t.hist);
       t.score = t.score * 0.8 + d.score * 0.2;
       this.vote(t, 'clsVotes', d.cls, 1);
       this.vote(t, 'shortVotes', d.short, 1);

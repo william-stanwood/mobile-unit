@@ -83,6 +83,10 @@ export const CONFIG = {
     // ?earcheck: say "left ear" and beep on the left, then the right, at start.
     // The ear rig does it by itself on its first start (main.js earCheck).
     earcheck: params.has('earcheck'),
+    // ?approach: call out a vehicle whose box grows fast enough to reach the
+    // camera within a few seconds (main.js approachCheck). Opt-in: walking
+    // toward a parked car looms the same way.
+    approach: params.has('approach'),
     lang: navigator.language || 'en-US',
   },
   display: {
