@@ -160,6 +160,42 @@ test('glasses mode (?hud&flip=x): no video, no panels, bigger HUD, mirrored', as
   }
 });
 
+test('lens patch (?hud&hudrect=160,160&hudscale=0.6): HUD drawn only inside the centred patch', async () => {
+  const app = await openApp({ dets: [CAR], query: 'hud&hudrect=160,160&hudscale=0.6' });
+  try {
+    await app.engage();
+    await app.page.waitForFunction(() => MU.tracker.tracks.some((t) => t.id != null));
+    await app.page.waitForTimeout(300);
+    const s = await app.page.evaluate(() => {
+      const c = document.querySelector('#hud');
+      const dpr = c.width / c.getBoundingClientRect().width;
+      const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data;
+      let n = 0, x0 = 1e9, y0 = 1e9, x1 = -1, y1 = -1;
+      for (let y = 0; y < c.height; y++) {
+        for (let x = 0; x < c.width; x++) {
+          if (d[(y * c.width + x) * 4 + 3] === 0) continue;
+          n++; x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y);
+        }
+      }
+      return {
+        n,
+        box: [x0, y0, x1 + 1, y1 + 1].map((v) => Math.round(v / dpr)),
+        patch: MU.hud.R,
+        topbar: getComputedStyle(document.querySelector('#topbar')).display,
+      };
+    });
+    // 390 x 844 screen: a 160 px patch centred at (115, 342).
+    assert.deepEqual(s.patch, { x: 115, y: 342, w: 160, h: 160 });
+    assert.equal(s.topbar, 'none');
+    assert.ok(s.n > 200, `something is drawn (${s.n} px)`);
+    const [x0, y0, x1, y1] = s.box;
+    assert.ok(x0 >= 115 && y0 >= 342 && x1 <= 275 && y1 <= 502, `drawing ${s.box} stays in the patch`);
+    assert.deepEqual(app.errors, []);
+  } finally {
+    await app.close();
+  }
+});
+
 test('holographic style is the default; ?theme=unit and the STYLE button switch it', async () => {
   const app = await openApp();
   try {

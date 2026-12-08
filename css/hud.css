@@ -326,6 +326,8 @@ body.glasses #topbar {
 }
 body.glasses .tb-title { font-size: 14px; }
 body.glasses .k { color: #bdbdbd; }
+/* ?hudrect: only the lens patch is visible, so the bars go too. */
+body.glasses.hudrect #topbar { display: none; }
 
 /* Mirror everything for reflectors that flip the image (?flip=x, y or xy). */
 body.flip-x #stage { transform: scaleX(-1); }

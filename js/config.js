@@ -44,7 +44,21 @@ export const CONFIG = {
   display: {
     glasses: params.has('hud'),
     flip: ['x', 'y', 'xy'].includes(params.get('flip')) ? params.get('flip') : '',
-    glassesScale: 1.35,
+    // HUD size in glasses mode. ?hudscale=0.6 for a small patch seen through a lens.
+    glassesScale: (() => {
+      const v = Number(params.get('hudscale'));
+      return v >= 0.3 && v <= 3 ? v : 1.35;
+    })(),
+    // Glasses mode only: draw the HUD inside one rectangle of the screen, the
+    // patch you see through a magnifier lens. ?hudrect=x,y,w,h or ?hudrect=w,h
+    // (centred). Values up to 1 are fractions of the screen, larger ones CSS px.
+    hudrect: (() => {
+      const v = (params.get('hudrect') || '').split(',').map(Number);
+      if (!v.every((n) => Number.isFinite(n) && n >= 0)) return null;
+      if (v.length === 2 && v[0] > 0 && v[1] > 0) return { w: v[0], h: v[1] };
+      if (v.length === 4 && v[2] > 0 && v[3] > 0) return { x: v[0], y: v[1], w: v[2], h: v[3] };
+      return null;
+    })(),
     // A periscope mirror in front of the camera flips its image. ?camflip=x,
     // y or xy undoes that before detection, in saved frames and on screen.
     // Starting calibration for glasses mode: ?calib=zoom,dx,dy (e.g. 0.8,0,-0.05).

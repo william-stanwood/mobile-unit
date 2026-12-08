@@ -72,6 +72,8 @@ export class Hud {
     this.calib = { zoom: 1, dx: 0, dy: 0 };
     this.calibrating = false;
     this.glass = false; // glasses mode: brighter keys, no dark card fills
+    this.rect = null; // glasses mode: {x?, y?, w, h} patch to draw in (see config hudrect)
+    this.R = { x: 0, y: 0, w: 0, h: 0 }; // that patch in CSS px, or the whole screen
     this.setStyle('unit');
     this.resize();
     addEventListener('resize', () => this.resize());
@@ -80,22 +82,39 @@ export class Hud {
   resize() {
     const dpr = Math.min(devicePixelRatio || 1, 2);
     const r = this.c.getBoundingClientRect();
+    this.R = this.patch(r.width, r.height);
     // Everything is drawn in logical units; scale > 1 makes it all bigger.
-    this.W = r.width / this.scale;
-    this.H = r.height / this.scale;
+    this.W = this.R.w / this.scale;
+    this.H = this.R.h / this.scale;
     this.c.width = Math.round(r.width * dpr);
     this.c.height = Math.round(r.height * dpr);
-    this.ctx.setTransform(dpr * this.scale, 0, 0, dpr * this.scale, 0, 0);
+    this.dpr = dpr;
+    this.ctx.setTransform(dpr * this.scale, 0, 0, dpr * this.scale, this.R.x * dpr, this.R.y * dpr);
     this.ctx.font = `8px ${MONO}`;
     this.cw = this.ctx.measureText('M').width;
     this.ctx.font = `bold 9px ${MONO}`;
     this.cwTitle = this.ctx.measureText('M').width;
   }
 
+  // The rectangle the HUD draws in, in CSS px: the whole screen, or in glasses
+  // mode the patch given by hudrect (fractions if <= 1, else px; no x, y = centred).
+  patch(sw, sh) {
+    const q = this.glass && this.rect;
+    if (!q) return { x: 0, y: 0, w: sw, h: sh };
+    const px = (v, full) => (v <= 1 ? v * full : v);
+    const w = Math.min(px(q.w, sw), sw);
+    const h = Math.min(px(q.h, sh), sh);
+    const x = q.x == null ? (sw - w) / 2 : Math.min(px(q.x, sw), sw - w);
+    const y = q.y == null ? (sh - h) / 2 : Math.min(px(q.y, sh), sh - h);
+    return { x: Math.round(x), y: Math.round(y), w: Math.round(w), h: Math.round(h) };
+  }
+
   // Area not covered by the top bar / bottom panel, in CSS px.
   setSafe(top, bottom) {
-    this.safeTop = top / this.scale;
-    this.safeBottom = bottom / this.scale;
+    // Inside a lens patch the bars are hidden, so the whole patch is free.
+    const patch = this.glass && this.rect;
+    this.safeTop = patch ? 0 : top / this.scale;
+    this.safeBottom = patch ? 0 : bottom / this.scale;
   }
 
   // 'unit': the red/black surveillance look. 'holo': cyan holographic.
@@ -146,7 +165,17 @@ export class Hud {
 
   draw(st, now, dt) {
     const ctx = this.ctx;
-    ctx.clearRect(0, 0, this.W, this.H);
+    ctx.save();
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.clearRect(0, 0, this.c.width, this.c.height);
+    ctx.restore();
+    const clip = this.glass && this.rect;
+    if (clip) {
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(0, 0, this.W, this.H);
+      ctx.clip();
+    }
     const map = this.mapper();
     const cards = [];
     const k = 1 - Math.exp(-dt * 14);
@@ -212,6 +241,7 @@ export class Hud {
     if (this.calibrating) this.calibFrame(map);
     if (this.style === 'holo') this.core(cx, cy, now, st.gauges);
     else this.crosshair(cx, cy);
+    if (clip) ctx.restore();
   }
 
   layout(cards) {
@@ -404,12 +434,22 @@ export class Hud {
     ctx.font = `bold 9px ${MONO}`;
     ctx.textBaseline = 'top';
     const { zoom, dx, dy } = this.calib;
-    const lines = [
-      'CALIBRATE // LINE THE GRID UP WITH THE WORLD',
-      'ARROWS MOVE  +/- SIZE  0 RESET  C DONE',
-      `ZOOM ${zoom.toFixed(2)}  DX ${dx.toFixed(2)}  DY ${dy.toFixed(2)}`,
-    ];
-    lines.forEach((l, i) => ctx.fillText(l, 8, this.safeTop + 8 + i * 12));
+    const narrow = this.W < 260;
+    const lines = narrow
+      ? ['CALIBRATE', 'ARROWS MOVE', '+/- SIZE', '0 RESET  C DONE', `Z ${zoom.toFixed(2)}`, `X ${dx.toFixed(2)} Y ${dy.toFixed(2)}`]
+      : [
+          'CALIBRATE // LINE THE GRID UP WITH THE WORLD',
+          'ARROWS MOVE  +/- SIZE  0 RESET  C DONE',
+          `ZOOM ${zoom.toFixed(2)}  DX ${dx.toFixed(2)}  DY ${dy.toFixed(2)}`,
+        ];
+    lines.forEach((l, i) => ctx.fillText(l, narrow ? 4 : 8, this.safeTop + (narrow ? 4 : 8) + i * 12));
+    // In a lens patch, outline the patch itself so you can centre the lens on it.
+    if (this.rect) {
+      ctx.globalAlpha = 0.9;
+      ctx.setLineDash([3, 3]);
+      ctx.strokeRect(0.5, 0.5, this.W - 1, this.H - 1);
+      ctx.setLineDash([]);
+    }
     ctx.restore();
   }
 

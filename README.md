@@ -106,6 +106,8 @@ A good routine is to record a drive with the phone's camera app, then on your Ma
 | `?flip=x` / `y` / `xy` | Mirror the whole screen, for a reflector that flips the image |
 | `?camflip=x` / `y` / `xy` | Undo a mirror in front of the camera (a periscope mirror flips its picture). Applied before detection, in saved frames and on screen. |
 | `?calib=zoom,dx,dy` | Start glasses mode with this calibration, e.g. `?calib=0.8,0,-0.05`. Otherwise the last one saved with `C`. |
+| `?hudrect=w,h` or `?hudrect=x,y,w,h` | Glasses mode: draw the HUD only inside this patch of the screen, the part you see through a magnifier lens. No x, y = centred. Values up to 1 are fractions of the screen, larger ones CSS px, e.g. `?hud&hudrect=120,120`. The top bar is hidden; while calibrating, the patch is outlined. |
+| `?hudscale=0.6` | Glasses mode: HUD size (default 1.35). Go small when looking through a lens. |
 
 Combine them with `&`, e.g. `?weather&units=metric`.
 

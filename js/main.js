@@ -121,6 +121,8 @@ function measureSafe() {
 // The video keeps running for the detector but is not shown.
 function setGlasses(on) {
   document.body.classList.toggle('glasses', on);
+  document.body.classList.toggle('hudrect', on && !!CONFIG.display.hudrect);
+  hud.rect = CONFIG.display.hudrect;
   hud.setGlasses(on, CONFIG.display.glassesScale);
   measureSafe();
 }
