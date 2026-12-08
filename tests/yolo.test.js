@@ -230,3 +230,64 @@ test('if ONNX Runtime cannot load, the app falls back to COCO-SSD', async () => 
     await app.close();
   }
 });
+
+test('cross-origin isolated (tools/serve.mjs headers): WebAssembly runs the real model on several threads, faster', async () => {
+  const time = async (isolate) => {
+    const app = await openApp({ yolo: 'real', query: 'nogpu', isolate });
+    try {
+      await app.page.waitForFunction(() => document.querySelector('#boot-log').textContent.includes('DETECTOR ONLINE'), null, { timeout: 90000 });
+      const r = await app.page.evaluate(async () => {
+        const img = new Image();
+        img.src = 'tests/fixtures/street.jpg';
+        await img.decode();
+        const c = document.createElement('canvas');
+        c.width = 416;
+        c.height = 416;
+        c.getContext('2d').drawImage(img, 0, 0, 416, 416);
+        await MU.detector.detect(c, 12, 0.25);
+        const t0 = performance.now();
+        for (let i = 0; i < 4; i++) await MU.detector.detect(c, 12, 0.25);
+        return { iso: crossOriginIsolated, threads: MU.detector.threads, ms: (performance.now() - t0) / 4, n: (await MU.detector.detect(c, 12, 0.25)).length };
+      });
+      r.log = await app.page.textContent('#boot-log');
+      assert.deepEqual(app.errors, []);
+      return r;
+    } finally {
+      await app.close();
+    }
+  };
+  const one = await time(false);
+  const many = await time(true);
+  console.log(`# 1 thread ${one.ms.toFixed(0)} ms, ${many.threads} threads ${many.ms.toFixed(0)} ms`);
+  assert.equal(one.iso, false);
+  assert.equal(one.threads, 1);
+  assert.equal(many.iso, true);
+  assert.match(many.log, /DETECTOR ONLINE \/\/ YOLOV8N-OIV7 \/\/ WASM \/\/ \d+ THREADS/);
+  assert.equal(many.n, one.n, 'same detections either way');
+  if (require('node:os').cpus().length >= 2) {
+    assert.ok(many.threads >= 2, `${many.threads} threads`);
+    assert.ok(many.ms < one.ms * 0.85, `faster with threads (${one.ms.toFixed(0)} -> ${many.ms.toFixed(0)} ms)`);
+  }
+});
+
+test('tools/serve.mjs sends the isolation headers and refuses paths outside the repo', async () => {
+  const { createServer, ISOLATION } = await import('../tools/serve.mjs');
+  const server = createServer();
+  await new Promise((r) => server.listen(0, r));
+  const base = `http://localhost:${server.address().port}`;
+  try {
+    const res = await fetch(`${base}/`);
+    assert.equal(res.status, 200);
+    for (const [k, v] of Object.entries(ISOLATION)) assert.equal(res.headers.get(k), v);
+    assert.match(await res.text(), /<title>Mobile Unit<\/title>/);
+    assert.equal((await fetch(`${base}/js/main.js`)).headers.get('content-type'), 'text/javascript');
+    // A raw request with .. in it (fetch would tidy the path first).
+    const raw = (p) =>
+      new Promise((resolve) => require('node:http').get({ host: 'localhost', port: server.address().port, path: p }, (r) => resolve(r.statusCode)));
+    for (const p of ['/../../etc/passwd', '/%2e%2e/%2e%2e/etc/passwd', '/..%2f..%2fetc%2fpasswd']) assert.notEqual(await raw(p), 200, p);
+    assert.equal((await fetch(`${base}/.git/config`)).status, 403);
+  } finally {
+    server.close();
+  }
+});
+

@@ -236,6 +236,9 @@ export async function loadYolo(cfg, log) {
   return {
     name: 'YOLOV8N-OIV7',
     backend,
+    // CPU threads WebAssembly uses: more than 1 only on a cross-origin isolated
+    // page (tools/serve.mjs), not on GitHub Pages.
+    threads: backend === 'WASM' ? ort.env.wasm.numThreads : 0,
     // source: a canvas. Returns boxes normalised to 0..1 of the source size.
     async detect(source, maxBoxes, minScore) {
       const w = source.width;

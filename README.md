@@ -35,11 +35,11 @@ The camera only works on an `https://` page (or `http://localhost`). Pick one of
 **1. Quick tunnel (easiest).** On your computer, from this repository's folder:
 
 ```sh
-npx serve .                      # serves on http://localhost:3000
-npx cloudflared tunnel --url http://localhost:3000
+npm start                        # serves on http://localhost:8080 (tools/serve.mjs)
+npx cloudflared tunnel --url http://localhost:8080
 ```
 
-Open the `https://….trycloudflare.com` address it prints on your phone. (`npx localtunnel --port 3000` works too.)
+Open the `https://….trycloudflare.com` address it prints on your phone. (`npx localtunnel --port 8080` works too.) Served this way the page is cross-origin isolated, so the detector can use several threads on the phone too (see below); the live GitHub Pages site can't do that.
 
 **2. Same Wi-Fi with a trusted certificate.**
 
@@ -53,7 +53,7 @@ Then open `https://192.168.1.23:8080` on the phone. On an iPhone you also have t
 
 **3. GitHub Pages.** Turn on Pages for this repository (Settings → Pages, deploy from the `main` branch, root folder) and open `https://<your-user>.github.io/mobile-unit/`. Pages on a private repository needs a paid GitHub plan.
 
-**On a computer**, `npx serve .` and `http://localhost:3000` is enough. Use **LOAD A CLIP** to run the HUD on a dashcam video instead of a webcam.
+**On a computer**, `npm start` and `http://localhost:8080` is enough. Use **LOAD A CLIP** to run the HUD on a dashcam video instead of a webcam.
 
 ### On the phone
 
@@ -110,6 +110,14 @@ Press `L` (or tap **VOICE**) to give it spoken commands. It listens one of two w
 | "stop listening" | Microphone off (browser recognition only; otherwise tap VOICE) |
 
 While the microphone is open, the HUD shows `● MIC // ON-DEVICE` and the VOICE button lights up. Audio is processed as it arrives and dropped; it is never recorded or sent.
+
+## Faster on a computer or a Raspberry Pi: `npm start`
+
+```sh
+npm start            # node tools/serve.mjs → http://localhost:8080/
+```
+
+[`tools/serve.mjs`](tools/serve.mjs) serves the app with the two headers that make the page *cross-origin isolated*, which lets ONNX Runtime run the detector on several CPU threads. GitHub Pages can't send them, so the live site uses one. Measured in the test suite (4-core container, real model, WebAssembly): **192 ms → 87 ms per pass**. The boot log says `WASM // 4 THREADS` when it's working. This is how the Phase 2 Raspberry Pi runs the app (in Chromium's kiosk mode). `localhost` counts as a secure page, so the camera works; a phone still needs HTTPS (above). `--no-isolate` turns the headers off for comparison.
 
 ## Choosing a camera
 
@@ -186,6 +194,7 @@ Plain HTML, CSS and JavaScript modules. There is no build step.
 ```
 .
 ├── index.html        page skeleton: video, canvas, top bar, bottom panel, boot screen
+├── tools/serve.mjs   local server with cross-origin isolation (multi-threaded detector)
 ├── sw.js             service worker: offline copy of the app, model and runtime (never frames)
 ├── manifest.webmanifest  home-screen install: full-screen, icons in icons/
 ├── css/hud.css       palette, layout, scanlines, grain, blinking REC
@@ -228,7 +237,7 @@ The suite opens the app in headless Chromium with a fake camera. Most tests stub
 
 ## Status
 
-Working, and covered by 30 automated tests (see above). Testing so far has been in headless and desktop Chromium, with fake cameras playing synthetic scenes and a real street photo, at a phone-sized viewport. There, the real YOLO model takes 180–200 ms a pass on single-threaded WebAssembly, and the HUD holds 60 fps because detection runs in a worker. It has not been run on a real iPhone yet, so the 15+ fps target from the brief is unverified. Check the `DET` figure in the CAM line on the phone.
+Working, and covered by 32 automated tests (see above). Testing so far has been in headless and desktop Chromium, with fake cameras playing synthetic scenes and a real street photo, at a phone-sized viewport. There, the real YOLO model takes 180–200 ms a pass on single-threaded WebAssembly, and the HUD holds 60 fps because detection runs in a worker. Served with `npm start` (cross-origin isolated, 4 threads) it takes about 87 ms. It has not been run on a real iPhone yet, so the 15+ fps target from the brief is unverified. Check the `DET` figure in the CAM line on the phone.
 
 ## Ideas for next
 

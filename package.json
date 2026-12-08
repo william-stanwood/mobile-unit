@@ -3,7 +3,7 @@
   "private": true,
   "description": "Phone web app that draws a sci-fi HUD over the live camera feed",
   "scripts": {
-    "start": "npx serve .",
+    "start": "node tools/serve.mjs",
     "test": "node --test --test-concurrency=1 tests/*.test.js"
   },
   "devDependencies": {

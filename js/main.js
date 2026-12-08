@@ -67,7 +67,7 @@ if (!isSecureContext) log('WARNING // PAGE IS NOT HTTPS - CAMERA WILL BE BLOCKED
 const detectorReady = loadDetector(CONFIG.detector, log)
   .then((d) => {
     detector = d;
-    log(`DETECTOR ONLINE // ${d.name} // ${d.backend}`, 'ok');
+    log(`DETECTOR ONLINE // ${d.name} // ${d.backend}${d.threads > 1 ? ` // ${d.threads} THREADS` : ''}`, 'ok');
   })
   .catch((e) => {
     console.warn(e);

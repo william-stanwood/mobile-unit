@@ -20,7 +20,8 @@ const TYPES = {
   '.webmanifest': 'application/manifest+json',
 };
 
-function serve() {
+// headers: extra response headers, e.g. cross-origin isolation (options.isolate).
+function serve(headers = {}) {
   const server = http.createServer((req, res) => {
     const rel = decodeURIComponent(req.url.split('?')[0]).replace(/\/$/, '/index.html');
     const file = path.join(ROOT, rel);
@@ -33,7 +34,7 @@ function serve() {
         res.writeHead(404);
         return res.end();
       }
-      res.writeHead(200, { 'content-type': TYPES[path.extname(file)] || 'application/octet-stream' });
+      res.writeHead(200, { 'content-type': TYPES[path.extname(file)] || 'application/octet-stream', ...headers });
       res.end(data);
     });
   });
@@ -85,7 +86,9 @@ const ORT_DIST = path.join(ROOT, 'node_modules', 'onnxruntime-web', 'dist');
  *                  and ONNX Runtime Web served from node_modules
  */
 async function openApp(options = {}) {
-  const server = await serve();
+  const server = await serve(
+    options.isolate ? { 'cross-origin-opener-policy': 'same-origin', 'cross-origin-embedder-policy': 'credentialless' } : {},
+  );
   const browser = await chromium.launch({
     args: [
       '--use-fake-ui-for-media-stream',
