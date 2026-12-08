@@ -1,9 +1,12 @@
 // Pixel work on a small copy of the frame: dominant colours and scene cues
 // (sky, grass, trees, "inside the car"). Cheap heuristics, not ML.
 
+import { drawVideo } from './camera.js';
+
 export class Frame {
-  constructor(width) {
+  constructor(width, flip = '') {
     this.w = width;
+    this.flip = flip; // camera mirror to undo (?camflip)
     this.h = 0;
     this.canvas = document.createElement('canvas');
     this.ctx = this.canvas.getContext('2d', { willReadFrequently: true });
@@ -20,7 +23,7 @@ export class Frame {
       this.canvas.height = h;
     }
     this.h = h;
-    this.ctx.drawImage(video, 0, 0, this.w, h);
+    drawVideo(this.ctx, video, this.flip, 0, 0, vw, vh, 0, 0, this.w, h);
     this.data = this.ctx.getImageData(0, 0, this.w, h).data;
     return true;
   }

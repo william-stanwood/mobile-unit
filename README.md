@@ -69,6 +69,8 @@ Then open `https://192.168.1.23:8080` on the phone. On an iPhone you also have t
 | `F` | Flag the current frame |
 | `G` | Toggle glasses mode |
 | `T` | Switch between the HOLO and MOBILE UNIT styles |
+| `C` | In glasses mode: calibrate. A grid shows where the camera's picture lands; move it with the arrows (Shift for bigger steps), resize with `+`/`-`, `0` resets, `C` saves |
+| `PageDown` / `PageUp` | Flag (what a Bluetooth presentation clicker sends) |
 | `Space` | Pause or play a loaded clip, so you can stop on a mistake and flag it |
 
 ## Collecting real-world data: FLAG and EXPORT
@@ -101,6 +103,8 @@ A good routine is to record a drive with the phone's camera app, then on your Ma
 | `?theme=holo` / `?theme=unit` | Pick the style for this visit |
 | `?hud` | **Glasses mode**: no video, black background, no scanlines or panels, larger and brighter type. Black is see-through on a beam splitter or birdbath, so only the HUD shows over the real world. `G` toggles it on a computer. |
 | `?flip=x` / `y` / `xy` | Mirror the whole screen, for a reflector that flips the image |
+| `?camflip=x` / `y` / `xy` | Undo a mirror in front of the camera (a periscope mirror flips its picture). Applied before detection, in saved frames and on screen. |
+| `?calib=zoom,dx,dy` | Start glasses mode with this calibration, e.g. `?calib=0.8,0,-0.05`. Otherwise the last one saved with `C`. |
 
 Combine them with `&`, e.g. `?weather&units=metric`.
 

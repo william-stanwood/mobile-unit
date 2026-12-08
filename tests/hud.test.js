@@ -179,3 +179,43 @@ test('holographic style is the default; ?theme=unit and the STYLE button switch 
     await app.close();
   }
 });
+
+test('camflip undoes a mirrored camera; calibration keys move the HUD and are saved', async () => {
+  const app = await openApp({ dets: [CAR], query: 'hud&camflip=x' });
+  try {
+    // drawVideo: a canvas that is red on the left, blue on the right, flipped in x.
+    const px = await app.page.evaluate(async () => {
+      const { drawVideo } = await import('/js/camera.js');
+      const src = Object.assign(document.createElement('canvas'), { width: 20, height: 10 });
+      const s = src.getContext('2d');
+      s.fillStyle = '#f00';
+      s.fillRect(0, 0, 10, 10);
+      s.fillStyle = '#00f';
+      s.fillRect(10, 0, 10, 10);
+      const out = Object.assign(document.createElement('canvas'), { width: 20, height: 10 });
+      drawVideo(out.getContext('2d'), src, 'x', 0, 0, 20, 10, 0, 0, 20, 10);
+      return [...out.getContext('2d').getImageData(2, 5, 1, 1).data.slice(0, 3)];
+    });
+    assert.deepEqual(px, [0, 0, 255]);
+    assert.equal(await app.page.evaluate(() => getComputedStyle(document.querySelector('#feed')).transform), 'matrix(-1, 0, 0, 1, 0, 0)');
+
+    await app.engage();
+    await app.page.keyboard.press('c');
+    assert.equal(await app.page.evaluate(() => MU.hud.calibrating), true);
+    await app.page.keyboard.press('ArrowRight');
+    await app.page.keyboard.press('ArrowRight');
+    await app.page.keyboard.press('ArrowUp');
+    await app.page.keyboard.press('-');
+    await app.page.keyboard.press('c');
+    const saved = await app.page.evaluate(() => [MU.hud.calibrating, localStorage.getItem('mu-calib')]);
+    assert.deepEqual(saved, [false, '0.980,0.020,-0.010']);
+    // The mapping now shifts and shrinks the camera picture.
+    const [x, y] = await app.page.evaluate(() => MU.hud.mapper()(0.5, 0.5));
+    const W = await app.page.evaluate(() => MU.hud.W);
+    assert.ok(Math.abs(x - (W / 2 + 0.02 * W)) < 1, `centre x ${x}`);
+    assert.ok(y < (await app.page.evaluate(() => MU.hud.H / 2)));
+    assert.deepEqual(app.errors, []);
+  } finally {
+    await app.close();
+  }
+});

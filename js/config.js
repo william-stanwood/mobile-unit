@@ -44,6 +44,15 @@ export const CONFIG = {
     glasses: params.has('hud'),
     flip: ['x', 'y', 'xy'].includes(params.get('flip')) ? params.get('flip') : '',
     glassesScale: 1.35,
+    // A periscope mirror in front of the camera flips its image. ?camflip=x,
+    // y or xy undoes that before detection, in saved frames and on screen.
+    // Starting calibration for glasses mode: ?calib=zoom,dx,dy (e.g. 0.8,0,-0.05).
+    // Otherwise the last one you set with the C key on this device.
+    calib: (() => {
+      const v = (params.get('calib') || localStorage.getItem('mu-calib') || '').split(',').map(Number);
+      return v.length === 3 && v.every(Number.isFinite) ? { zoom: v[0], dx: v[1], dy: v[2] } : { zoom: 1, dx: 0, dy: 0 };
+    })(),
+    camflip: ['x', 'y', 'xy'].includes(params.get('camflip')) ? params.get('camflip') : '',
     // 'holo': cyan holographic look (default). 'unit': the original red/black
     // surveillance look. ?theme=unit or ?theme=holo, or the STYLE button on the
     // boot screen (remembered on this device).

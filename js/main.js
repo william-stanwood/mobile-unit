@@ -1,5 +1,5 @@
 import { CONFIG } from './config.js';
-import { startCamera, startClip } from './camera.js';
+import { startCamera, startClip, drawVideo } from './camera.js';
 import { loadDetector, isOperator } from './detector.js';
 import { FlagStore, buildExport } from './flags.js';
 import { Frame, analyzeScene, boxColour } from './analyze.js';
@@ -16,7 +16,7 @@ const RAD = Math.PI / 180;
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 
 const video = $('#feed');
-const frame = new Frame(CONFIG.detector.inputWidth);
+const frame = new Frame(CONFIG.detector.inputWidth, CONFIG.display.camflip);
 const host = new HostId(CONFIG.host);
 const sensors = new Sensors(CONFIG);
 const panels = new Panels(CONFIG);
@@ -33,7 +33,7 @@ let sun = null;
 let sunset = { at: null, checked: 0 };
 
 // ?debug exposes internals in the console as window.MU
-if (new URLSearchParams(location.search).has('debug')) window.MU = { state, plates, get detector() { return detector; }, tracker, host, cues, sensors };
+if (new URLSearchParams(location.search).has('debug')) window.MU = { state, plates, hud, get detector() { return detector; }, tracker, host, cues, sensors };
 
 // ---------------------------------------------------------------- boot
 
@@ -125,6 +125,7 @@ function setGlasses(on) {
   measureSafe();
 }
 if (CONFIG.display.flip) document.body.classList.add(`flip-${CONFIG.display.flip}`);
+if (CONFIG.display.camflip) document.body.classList.add(`camflip-${CONFIG.display.camflip}`);
 
 function setTheme(name, remember) {
   document.body.classList.toggle('holo', name === 'holo');
@@ -136,6 +137,28 @@ const toggleTheme = () => setTheme(hud.style === 'holo' ? 'unit' : 'holo', true)
 setTheme(CONFIG.display.theme, false);
 $('#style').addEventListener('click', toggleTheme);
 setGlasses(CONFIG.display.glasses);
+hud.calib = { ...CONFIG.display.calib };
+
+// Calibration (glasses mode): C starts/ends it, arrows move, +/- resize, 0 resets.
+function calibKey(e) {
+  const c = hud.calib;
+  const step = e.shiftKey ? 0.05 : 0.01;
+  const k = e.key;
+  if (k === 'c' || k === 'C' || k === 'Escape') {
+    hud.calibrating = false;
+    localStorage.setItem('mu-calib', [c.zoom, c.dx, c.dy].map((v) => v.toFixed(3)).join(','));
+    toast('CALIBRATION SAVED');
+  } else if (k === 'ArrowLeft') c.dx -= step;
+  else if (k === 'ArrowRight') c.dx += step;
+  else if (k === 'ArrowUp') c.dy -= step;
+  else if (k === 'ArrowDown') c.dy += step;
+  else if (k === '+' || k === '=') c.zoom = Math.min(3, c.zoom + step * 2);
+  else if (k === '-' || k === '_') c.zoom = Math.max(0.3, c.zoom - step * 2);
+  else if (k === '0') Object.assign(c, { zoom: 1, dx: 0, dy: 0 });
+  else return false;
+  e.preventDefault();
+  return true;
+}
 
 // ---------------------------------------------------------------- detection
 
@@ -210,7 +233,14 @@ $('#flag').addEventListener('click', requestFlag);
 $('#export').addEventListener('click', onExportTap);
 addEventListener('keydown', (e) => {
   if (!engaged || e.target.closest?.('input, textarea')) return;
-  if (e.key === 'f' || e.key === 'F') requestFlag();
+  if (hud.calibrating) return void calibKey(e);
+  if ((e.key === 'c' || e.key === 'C') && hud.glass) {
+    hud.calibrating = true;
+    return;
+  }
+  // F, or the forward/back buttons of a Bluetooth presentation clicker
+  // (they send PageDown / PageUp), flag the frame.
+  if (e.key === 'f' || e.key === 'F' || e.key === 'PageDown' || e.key === 'PageUp') requestFlag();
   if (e.key === 't' || e.key === 'T') toggleTheme();
   if (e.key === 'g' || e.key === 'G') setGlasses(!document.body.classList.contains('glasses'));
   if (e.key === ' ' && source?.kind === 'clip') {
@@ -238,7 +268,7 @@ function grabFrame() {
   const c = document.createElement('canvas');
   c.width = video.videoWidth;
   c.height = video.videoHeight;
-  c.getContext('2d').drawImage(video, 0, 0);
+  drawVideo(c.getContext('2d'), video, CONFIG.display.camflip, 0, 0, c.width, c.height, 0, 0, c.width, c.height);
   return {
     canvas: c,
     time: new Date().toISOString(),
@@ -375,7 +405,7 @@ function thumbnail(box) {
   const x = clamp(cx - w / 2, 0, vw - w);
   const y = clamp(cy - h / 2, 0, vh - h);
   const tc = thumbCanvas.getContext('2d');
-  tc.drawImage(video, x, y, w, h, 0, 0, thumbCanvas.width, thumbCanvas.height);
+  drawVideo(tc, video, CONFIG.display.camflip, x, y, w, h, 0, 0, thumbCanvas.width, thumbCanvas.height);
   maskPlates(tc, plates.list.map((p) => p.box), { x: x / vw, y: y / vh, w: w / vw, h: h / vh });
   return thumbCanvas.toDataURL('image/jpeg', 0.72);
 }

@@ -66,6 +66,11 @@ export class Hud {
     this.safeTop = 0;
     this.safeBottom = 0;
     this.scale = 1;
+    // Glasses-mode registration: how the camera's picture maps onto what your
+    // eye sees through the reflector. zoom about the screen centre, then shift
+    // by dx, dy (fractions of the screen). See calibrate keys in main.js.
+    this.calib = { zoom: 1, dx: 0, dy: 0 };
+    this.calibrating = false;
     this.glass = false; // glasses mode: brighter keys, no dark card fills
     this.setStyle('unit');
     this.resize();
@@ -115,7 +120,11 @@ export class Hud {
     const dh = vh * s;
     const ox = (this.W - dw) / 2;
     const oy = (this.H - dh) / 2;
-    return (nx, ny) => [ox + nx * dw, oy + ny * dh];
+    if (!this.glass) return (nx, ny) => [ox + nx * dw, oy + ny * dh];
+    const { zoom, dx, dy } = this.calib;
+    const cx = this.W / 2;
+    const cy = this.H / 2;
+    return (nx, ny) => [cx + (ox + nx * dw - cx) * zoom + dx * this.W, cy + (oy + ny * dh - cy) * zoom + dy * this.H];
   }
 
   // The on-screen part of the video, in normalised video coords.
@@ -200,6 +209,7 @@ export class Hud {
     for (const c of cards) this.card(c, now);
 
     ctx.globalAlpha = 1;
+    if (this.calibrating) this.calibFrame(map);
     if (this.style === 'holo') this.core(cx, cy, now, st.gauges);
     else this.crosshair(cx, cy);
   }
@@ -367,6 +377,40 @@ export class Hud {
     ctx.moveTo(x, y - 4); ctx.lineTo(x + 4, y); ctx.lineTo(x, y + 4); ctx.lineTo(x - 4, y);
     ctx.closePath();
     ctx.stroke();
+  }
+
+  // Calibration overlay: the camera's full picture as a frame with a grid, so
+  // you can line it up with the real world, plus the key help.
+  calibFrame(map) {
+    const ctx = this.ctx;
+    const [x0, y0] = map(0, 0);
+    const [x1, y1] = map(1, 1);
+    ctx.save();
+    ctx.strokeStyle = this.accent;
+    ctx.fillStyle = this.accent;
+    ctx.lineWidth = 1;
+    ctx.globalAlpha = 0.9;
+    ctx.strokeRect(x0, y0, x1 - x0, y1 - y0);
+    ctx.globalAlpha = 0.35;
+    ctx.beginPath();
+    for (let i = 1; i < 4; i++) {
+      const x = x0 + ((x1 - x0) * i) / 4;
+      const y = y0 + ((y1 - y0) * i) / 4;
+      ctx.moveTo(x, y0); ctx.lineTo(x, y1);
+      ctx.moveTo(x0, y); ctx.lineTo(x1, y);
+    }
+    ctx.stroke();
+    ctx.globalAlpha = 1;
+    ctx.font = `bold 9px ${MONO}`;
+    ctx.textBaseline = 'top';
+    const { zoom, dx, dy } = this.calib;
+    const lines = [
+      'CALIBRATE // LINE THE GRID UP WITH THE WORLD',
+      'ARROWS MOVE  +/- SIZE  0 RESET  C DONE',
+      `ZOOM ${zoom.toFixed(2)}  DX ${dx.toFixed(2)}  DY ${dy.toFixed(2)}`,
+    ];
+    lines.forEach((l, i) => ctx.fillText(l, 8, this.safeTop + 8 + i * 12));
+    ctx.restore();
   }
 
   // ---- holographic style ----
