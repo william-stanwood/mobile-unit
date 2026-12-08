@@ -208,10 +208,13 @@ export class Hud {
     for (const p of st.plates || []) {
       for (let i = 0; i < 4; i++) p.disp[i] += (p.box[i] - p.disp[i]) * k;
       // Masks follow head turns too, so a plate can't slide out from under one.
+      // Fail-safe: the mask covers both where the plate was detected and
+      // where the gyro says it is now, so a wrongly mapped gyro (or one that
+      // drifts) can only make the mask bigger, never move it off the plate.
       const [rx, ry] = st.reproject ? st.reproject(p.rot) : [0, 0];
       const [bx, by, bw, bh] = padBox(p.disp);
-      const [x0, y0] = map(bx + rx, by + ry);
-      const [x1, y1] = map(bx + rx + bw, by + ry + bh);
+      const [x0, y0] = map(bx + Math.min(0, rx), by + Math.min(0, ry));
+      const [x1, y1] = map(bx + bw + Math.max(0, rx), by + bh + Math.max(0, ry));
       p.screen = [x0, y0, x1, y1];
       ctx.globalAlpha = 1;
       ctx.fillStyle = '#000';

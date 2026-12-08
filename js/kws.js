@@ -287,26 +287,39 @@ const WORKLET = `registerProcessor('mu-tap', class extends AudioWorkletProcessor
 // Opens the microphone and calls onUtterance(samples, sampleRate) for each
 // thing said. Audio is processed here and dropped; nothing is recorded.
 export async function openMic(onUtterance) {
-  const stream = await navigator.mediaDevices.getUserMedia({
-    audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 },
-  });
+  // The audio context is made first, while the tap that asked for it still
+  // counts as a user gesture (iOS keeps it suspended otherwise).
   const ctx = new AudioContext();
-  const url = URL.createObjectURL(new Blob([WORKLET], { type: 'text/javascript' }));
-  await ctx.audioWorklet.addModule(url);
-  URL.revokeObjectURL(url);
-  const src = ctx.createMediaStreamSource(stream);
-  const tap = new AudioWorkletNode(ctx, 'mu-tap');
-  const seg = new Segmenter(ctx.sampleRate, (s) => onUtterance(s, ctx.sampleRate));
-  tap.port.onmessage = (e) => seg.push(e.data);
-  src.connect(tap);
-  tap.connect(ctx.destination); // pulls the worklet; it writes nothing, so this is silent
-  if (ctx.state === 'suspended') await ctx.resume();
-  return {
-    sampleRate: ctx.sampleRate,
-    close() {
-      tap.port.onmessage = null;
-      stream.getTracks().forEach((t) => t.stop());
-      ctx.close();
-    },
-  };
+  const resumed = ctx.resume().catch(() => {});
+  let stream = null;
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({
+      audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 },
+    });
+    const url = URL.createObjectURL(new Blob([WORKLET], { type: 'text/javascript' }));
+    await ctx.audioWorklet.addModule(url);
+    URL.revokeObjectURL(url);
+    const src = ctx.createMediaStreamSource(stream);
+    const tap = new AudioWorkletNode(ctx, 'mu-tap');
+    const seg = new Segmenter(ctx.sampleRate, (s) => onUtterance(s, ctx.sampleRate));
+    tap.port.onmessage = (e) => seg.push(e.data);
+    src.connect(tap);
+    tap.connect(ctx.destination); // pulls the worklet; it writes nothing, so this is silent
+    // Don't hang if the browser never resumes it; try once more, then go on.
+    await Promise.race([resumed, new Promise((r) => setTimeout(r, 500))]);
+    if (ctx.state === 'suspended') ctx.resume().catch(() => {});
+    return {
+      sampleRate: ctx.sampleRate,
+      close() {
+        tap.port.onmessage = null;
+        stream.getTracks().forEach((t) => t.stop());
+        ctx.close();
+      },
+    };
+  } catch (e) {
+    // Never leave the microphone open after a failure.
+    stream?.getTracks().forEach((t) => t.stop());
+    ctx.close().catch(() => {});
+    throw e;
+  }
 }

@@ -144,7 +144,7 @@ test('landscape glasses mode (display glasses mirror the phone at 16:9): compact
   }
 });
 
-test('gyro reprojection: a head turn moves boxes and plate masks before the next detection', async () => {
+test('gyro reprojection: a head turn moves boxes, and stretches plate masks to cover both spots, before the next detection', async () => {
   const app = await openApp({
     yolo: 'stub',
     query: 'detfps=2',
@@ -161,8 +161,8 @@ test('gyro reprojection: a head turn moves boxes and plate masks before the next
       MU.detector.detect = () => new Promise(() => {}); // no more detections
       for (let i = 0; i < 20; i++) await frame(); // let the boxes settle
       const car = () => MU.tracker.tracks.find((t) => t.id != null).screen[0];
-      const plate = () => MU.plates.list[0].screen[0];
-      const before = [car(), plate()];
+      const plate = () => MU.plates.list[0].screen;
+      const before = [car(), [...plate()]];
       // Turn left at 30 deg/s for 20 x 16 ms = 9.6 degrees.
       for (let i = 0; i < 20; i++) {
         dispatchEvent(new DeviceMotionEvent('devicemotion', { rotationRate: { alpha: 0, beta: 0, gamma: 30 }, interval: 16 }));
@@ -174,11 +174,14 @@ test('gyro reprojection: a head turn moves boxes and plate masks before the next
       const s = Math.max(MU.hud.W / v.videoWidth, MU.hud.H / v.videoHeight);
       const t = Math.tan((65 * Math.PI) / 360);
       const fx = v.videoWidth >= v.videoHeight ? 65 : (2 * Math.atan((t * v.videoWidth) / v.videoHeight) * 180) / Math.PI;
-      return { car: car() - before[0], plate: plate() - before[1], expect: (9.6 / fx) * v.videoWidth * s, turn: MU.sensors.turn.x };
+      return { car: car() - before[0], plateL: plate()[0] - before[1][0], plateR: plate()[2] - before[1][2], expect: (9.6 / fx) * v.videoWidth * s, turn: MU.sensors.turn.x };
     });
     assert.ok(Math.abs(r.turn - 9.6) < 0.01, `turn ${r.turn}`);
     assert.ok(Math.abs(r.car - r.expect) < 2, `car moved ${r.car.toFixed(1)} px, expected ${r.expect.toFixed(1)}`);
-    assert.ok(Math.abs(r.plate - r.car) < 1, `plate mask moved ${r.plate.toFixed(1)} px with the car`);
+    // Fail-safe: the mask still covers where the plate was detected (left edge
+    // unchanged) and reaches where the gyro says it is now (right edge moved).
+    assert.ok(Math.abs(r.plateL) < 1, `plate mask left edge stayed (${r.plateL.toFixed(1)} px)`);
+    assert.ok(Math.abs(r.plateR - r.car) < 1, `plate mask right edge moved ${r.plateR.toFixed(1)} px with the car`);
     assert.deepEqual(app.errors, []);
   } finally {
     await app.close();

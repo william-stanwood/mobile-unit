@@ -98,6 +98,7 @@ export class Listener {
     this.rec = null; // browser recogniser
     this.mic = null; // spotter's microphone
     this.on = false;
+    this.busy = false; // starting or training: a second tap is ignored
     this.cancelTraining = null;
     let saved = null;
     try {
@@ -121,6 +122,17 @@ export class Listener {
   // Call from a key press or tap: installing a language pack or opening the
   // microphone needs one. Returns 'listening', 'untrained', 'downloading' or 'error'.
   async start() {
+    if (this.on) return 'listening';
+    if (this.busy) return 'busy';
+    this.busy = true;
+    try {
+      return await this.begin();
+    } finally {
+      this.busy = false;
+    }
+  }
+
+  async begin() {
     let s = await this.status();
     if (s === 'downloadable') {
       this.onState('installing');
@@ -155,7 +167,16 @@ export class Listener {
     };
     // Recognition stops on its own after silence; keep it going while on.
     rec.onend = () => {
-      if (this.on) setTimeout(() => this.on && this.rec === rec && rec.start(), 250);
+      if (!this.on) return;
+      setTimeout(() => {
+        if (!this.on || this.rec !== rec) return;
+        try {
+          rec.start();
+        } catch {
+          // already started, or the browser refused: stop cleanly rather than loop
+          this.stop();
+        }
+      }, 250);
     };
     this.rec = rec;
     this.on = true;
@@ -183,12 +204,15 @@ export class Listener {
   // say. Resolves with how many recordings the others recognise (a quick
   // check that the commands sound different enough); rejects if cancelled.
   async train(prompt) {
+    if (this.busy) throw new Error('busy');
     if (this.on) this.stop();
+    this.busy = true;
     let take = null;
-    const mic = await openMic((x, sr) => take?.(features(x, sr)));
-    this.onState('training');
+    let mic = null;
     const t = {};
     try {
+      mic = await openMic((x, sr) => take?.(features(x, sr)));
+      this.onState('training');
       for (const cmd of KWS_COMMANDS) {
         t[cmd] = [];
         for (let n = 1; n <= KWS_REPEATS; n++) {
@@ -204,7 +228,8 @@ export class Listener {
     } finally {
       take = null;
       this.cancelTraining = null;
-      mic.close();
+      this.busy = false;
+      mic?.close();
     }
     this.spotter = new Spotter(t);
     this.store?.setItem('mu-kws', JSON.stringify(this.spotter.toJSON()));

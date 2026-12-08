@@ -287,7 +287,7 @@ $('#voice').addEventListener('pointerdown', () => {
     trainVoice();
   }, 800);
 });
-$('#voice').addEventListener('pointerup', () => clearTimeout(voiceHold));
+for (const ev of ['pointerup', 'pointercancel', 'pointerleave']) $('#voice').addEventListener(ev, () => voiceHold > 0 && clearTimeout(voiceHold));
 $('#voice').addEventListener('click', () => {
   if (voiceHold === -1) return void (voiceHold = 0);
   if (listener.cancelTraining) return listener.cancelTraining();
@@ -308,7 +308,7 @@ addEventListener('keydown', (e) => {
   if (e.key === 'g' || e.key === 'G') setGlasses(!document.body.classList.contains('glasses'));
   if (e.key === 'v' || e.key === 'V') setVoice(!voice.on);
   if (e.key === 'l' || e.key === 'L') toggleListening();
-  if (e.key === 'k' && !listener.cancelTraining) trainVoice();
+  if (e.key === 'k') trainVoice();
   if (e.key === 'K') {
     listener.forget();
     toast('VOICE TRAINING DELETED');
@@ -487,7 +487,7 @@ const toggleListening = () => (listener.on ? listener.stop() : startListening())
 // Say each command three times. Before mounting the glasses: the prompts are
 // on the phone screen.
 async function trainVoice() {
-  if (listener.cancelTraining) return;
+  if (listener.busy) return;
   try {
     const { ok, of } = await listener.train((cmd, n, of) => toast(`SAY "${cmd.toUpperCase()}" // ${n} OF ${of}`, 60000));
     onListenState('off', true);
