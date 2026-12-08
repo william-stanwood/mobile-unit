@@ -509,8 +509,8 @@ test('?rig=pi: glasses, list, big text and auto rate in one flag; starts without
     assert.equal(r.governor, true, 'detfps=auto');
     assert.match(r.log, /RIG \/\/ PI/);
     assert.match(r.log, /AUTOSTART/);
-    // No IMU port granted here: it says so and carries on.
-    assert.match(r.log, /HEAD IMU \/\/ .* \/\/ PHONE GYRO/);
+    // No IMU port granted here: it says so and carries on (a Pi has no gyro).
+    assert.match(r.log, /HEAD IMU \/\/ .* \/\/ NO HEAD TRACKING/);
     await app.page.waitForFunction(() => MU.hud.lastPanel?.rows.some((x) => /VEH \d{3}/.test(x.text)));
     assert.deepEqual(app.errors, []);
   } finally {

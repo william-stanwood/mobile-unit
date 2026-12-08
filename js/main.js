@@ -180,6 +180,7 @@ async function engage(open) {
 // Frame IMU over USB serial (?imu=serial): head turns drive the reprojection
 // instead of the phone's gyro. Without it, the phone's gyro carries on.
 let imu = null;
+const imuFallback = CONFIG.rig ? 'NO HEAD TRACKING' : 'PHONE GYRO'; // a Pi has no gyro of its own
 async function startImu(port = null) {
   if (imu) return; // already on, or already opening
   const dev = new SerialImu(sensors.turn, imuAxes(CONFIG.display.imuAxes));
@@ -188,7 +189,7 @@ async function startImu(port = null) {
     await dev.open(port);
   } catch (e) {
     imu = null;
-    log(`HEAD IMU // ${String(e.message || e.name).toUpperCase()} // PHONE GYRO`, 'bad');
+    log(`HEAD IMU // ${String(e.message || e.name).toUpperCase()} // ${imuFallback}`, 'bad');
     return;
   }
   sensors.external = true;
@@ -199,7 +200,7 @@ async function startImu(port = null) {
     clearInterval(off);
     if (imu === dev) imu = null;
     sensors.external = false;
-    toast('HEAD IMU LOST // PHONE GYRO');
+    toast(`HEAD IMU LOST // ${imuFallback}`);
     // Plugged back in (a loose cable on the frame): pick it up again. No tap
     // needed for a port the browser has already granted.
     navigator.serial?.addEventListener?.(
