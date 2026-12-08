@@ -25,6 +25,7 @@ const SHELL = [
   'js/config.js',
   'js/detector.js',
   'js/flags.js',
+  'js/governor.js',
   'js/host.js',
   'js/hud.js',
   'js/imu.js',

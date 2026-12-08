@@ -186,6 +186,32 @@ test('?detfps=3 caps detection passes; the HUD keeps drawing', async () => {
   }
 });
 
+test('?detfps=auto: low battery (not charging) holds detection to 3 a second and says why', async () => {
+  const init = () => {
+    const b = new EventTarget();
+    Object.assign(b, { level: 0.1, charging: false });
+    navigator.getBattery = async () => b;
+  };
+  const app = await openApp({ dets: [CAR], query: 'detfps=auto', init });
+  try {
+    await app.engage();
+    await app.page.waitForFunction(() => MU.detector && MU.governor.cap === 3);
+    await app.page.waitForFunction(() => document.querySelector('#toast').textContent.includes('ECO // BATTERY // DET 3/S'));
+    const calls = await app.page.evaluate(async () => {
+      let n = 0;
+      const d = MU.detector;
+      const detect = d.detect.bind(d);
+      d.detect = (...a) => (n++, detect(...a));
+      await new Promise((r) => setTimeout(r, 2000));
+      return n;
+    });
+    assert.ok(calls >= 4 && calls <= 7, `${calls} passes in 2 s`);
+    assert.deepEqual(app.errors, []);
+  } finally {
+    await app.close();
+  }
+});
+
 test('lens patch (?hud&hudrect=160,160&hudscale=0.6): HUD drawn only inside the centred patch', async () => {
   const app = await openApp({ dets: [CAR], query: 'hud&hudrect=160,160&hudscale=0.6' });
   try {

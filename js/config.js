@@ -24,6 +24,9 @@ export const CONFIG = {
       const v = Number(params.get('detfps'));
       return v >= 1 && v <= 60 ? v : 0;
     })(),
+    // ?detfps=auto: up to 10 a second, less when the phone runs hot or the
+    // battery is low (js/governor.js).
+    autoRate: params.get('detfps') === 'auto',
     base: 'lite_mobilenet_v2', // COCO-SSD base model
     minScore: params.get('model') === 'coco' ? 0.45 : 0.25, // Open Images scores run lower
     maxBoxes: 12,

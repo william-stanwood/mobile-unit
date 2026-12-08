@@ -12,6 +12,7 @@ import { Panels } from './panels.js';
 import { Plates, maskPlates } from './plates.js';
 import { Voice, Listener, callout } from './voice.js';
 import { SerialImu, imuAxes } from './imu.js';
+import { RateGovernor } from './governor.js';
 
 const $ = (s) => document.querySelector(s);
 const RAD = Math.PI / 180;
@@ -38,7 +39,7 @@ let sun = null;
 let sunset = { at: null, checked: 0 };
 
 // ?debug exposes internals in the console as window.MU
-if (new URLSearchParams(location.search).has('debug')) window.MU = { state, plates, hud, get detector() { return detector; }, tracker, host, cues, sensors, voice, listener, get imu() { return imu; } };
+if (new URLSearchParams(location.search).has('debug')) window.MU = { state, plates, hud, get detector() { return detector; }, tracker, host, cues, sensors, voice, listener, get imu() { return imu; }, get governor() { return governor; } };
 
 // ---------------------------------------------------------------- offline
 
@@ -322,10 +323,11 @@ async function detectLoop() {
   let last = performance.now();
   let lastScene = 0;
   let lastPass = -Infinity;
-  const minGap = CONFIG.detector.maxFps ? 1000 / CONFIG.detector.maxFps : 0;
+  const fixedGap = CONFIG.detector.maxFps ? 1000 / CONFIG.detector.maxFps : 0;
   for (;;) {
     await nextFrame();
     if (document.hidden || video.readyState < 2) continue;
+    const minGap = governor ? 1000 / governor.cap : fixedGap;
     // A flag is never held back by the cap.
     if (!flagRequested && performance.now() - lastPass < minGap - 4) continue;
     lastPass = performance.now();
@@ -340,7 +342,9 @@ async function detectLoop() {
     if (detector) {
       let dets = [];
       try {
+        const t0 = performance.now();
         dets = await detector.detect(frame.canvas, CONFIG.detector.maxBoxes, CONFIG.detector.minScore);
+        governor?.noteInference(performance.now() - t0, performance.now());
       } catch (e) {
         console.warn(e);
       }
@@ -374,6 +378,27 @@ async function detectLoop() {
       updateSceneCues(state.scene);
     }
   }
+}
+
+// ?detfps=auto: the detection rate follows heat and battery (js/governor.js).
+const governor = CONFIG.detector.autoRate ? new RateGovernor() : null;
+if (governor) {
+  navigator
+    .getBattery?.()
+    .then((b) => {
+      const on = () => governor.setBattery(b.level, b.charging);
+      on();
+      b.addEventListener('levelchange', on);
+      b.addEventListener('chargingchange', on);
+    })
+    .catch(() => {});
+  // Say so when the cap changes.
+  let shown = governor.cap;
+  setInterval(() => {
+    if (!engaged || governor.cap === shown) return;
+    shown = governor.cap;
+    toast(governor.reason ? `ECO // ${governor.reason} // DET ${shown}/S` : `DET RATE BACK TO ${shown}/S`, 2500);
+  }, 1000);
 }
 
 // ---------------------------------------------------------------- reprojection
@@ -831,7 +856,7 @@ function slowTick() {
   const tracks = tracker.tracks;
   const natureCues = ['grass', 'foliage', 'branches'].filter((k) => cues.get(k)?.visible).length;
   panels.status({
-    cam: `${device()} // ${source.label} // DET ${detector ? `${Math.round(1000 / (detInterval || 1000))}FPS${detector.backend === 'WEBGL' ? '' : ` ${detector.backend}`}` : 'OFFLINE'}`,
+    cam: `${device()} // ${source.label} // DET ${detector ? `${Math.round(1000 / (detInterval || 1000))}FPS${governor?.reason ? ' ECO' : ''}${detector.backend === 'WEBGL' ? '' : ` ${detector.backend}`}` : 'OFFLINE'}`,
     nav: navLine(hostMoving),
     env: envLine(),
     sun: sunLine(),

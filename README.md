@@ -169,6 +169,7 @@ A good routine is to record a drive with the phone's camera app, then on your Ma
 | `?hudat=x,y` | With `?hudrect=w,h`: centre the patch on that point, e.g. `?hud&hudrect=130,130&hudat=300,180` |
 | `?hudscale=0.6` | Glasses mode: HUD size (default 1.35). Go small when looking through a lens. |
 | `?detfps=8` | Cap detection at 8 passes a second. The HUD still draws every frame; the phone runs cooler and lasts longer, which matters in a headset. A flag is never held back. |
+| `?detfps=auto` | Up to 10 passes a second, fewer when the phone runs hot (each pass slows down) or the battery is low and not charging (where the browser reports it: Chrome on Android). A toast says when and why it changes; the CAM line shows `ECO`. |
 | `?gyro=off` / `?gyro=alpha,-beta` | Gyro reprojection is on by default: between detections, boxes and plate masks move by how far the phone has turned, so they stay on things when you turn your head. `auto` assumes the phone upright or on its side with the camera looking ahead; for another mount, name the rotation rates (and signs) that pan the picture in x and y. |
 | `?voice` | Start with spoken callouts on |
 | `?listen` | Start listening for spoken commands when you tap ENGAGE |
@@ -240,7 +241,7 @@ The suite opens the app in headless Chromium with a fake camera. Most tests stub
 
 ## Status
 
-Working, and covered by 34 automated tests (see above). Testing so far has been in headless and desktop Chromium, with fake cameras playing synthetic scenes and a real street photo, at a phone-sized viewport. There, the real YOLO model takes 180–200 ms a pass on single-threaded WebAssembly, and the HUD holds 60 fps because detection runs in a worker. Served with `npm start` (cross-origin isolated, 4 threads) it takes about 87 ms. It has not been run on a real iPhone yet, so the 15+ fps target from the brief is unverified. Check the `DET` figure in the CAM line on the phone.
+Working, and covered by 37 automated tests (see above). Testing so far has been in headless and desktop Chromium, with fake cameras playing synthetic scenes and a real street photo, at a phone-sized viewport. There, the real YOLO model takes 180–200 ms a pass on single-threaded WebAssembly, and the HUD holds 60 fps because detection runs in a worker. Served with `npm start` (cross-origin isolated, 4 threads) it takes about 87 ms. It has not been run on a real iPhone yet, so the 15+ fps target from the brief is unverified. Check the `DET` figure in the CAM line on the phone.
 
 ## Ideas for next
 
