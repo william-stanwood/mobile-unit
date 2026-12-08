@@ -159,3 +159,23 @@ test('glasses mode (?hud&flip=x): no video, no panels, bigger HUD, mirrored', as
     await app.close();
   }
 });
+
+test('holographic style is the default; ?theme=unit and the STYLE button switch it', async () => {
+  const app = await openApp();
+  try {
+    const holo = () => app.page.evaluate(() => [document.body.classList.contains('holo'), MU.tracker && document.querySelector('#style').textContent]);
+    assert.deepEqual(await holo(), [true, 'STYLE // HOLO']);
+    await app.page.click('#style');
+    assert.deepEqual(await holo(), [false, 'STYLE // MOBILE UNIT']);
+    // Remembered on reload.
+    await app.page.reload();
+    assert.deepEqual(await holo(), [false, 'STYLE // MOBILE UNIT']);
+    await app.page.goto(app.page.url().replace('?debug', '?debug&theme=holo'));
+    assert.deepEqual(await holo(), [true, 'STYLE // HOLO']);
+    await app.engage();
+    await app.page.waitForTimeout(800);
+    assert.deepEqual(app.errors, []);
+  } finally {
+    await app.close();
+  }
+});

@@ -23,7 +23,32 @@ const THEMES = {
   },
 };
 
-const RED = '#ff3b30';
+// Holographic style: an original cyan/ice palette. Same four roles as above:
+// white = neutral objects, green = nature, sky = sky cues, red = host / operator
+// (amber here, so it still stands out against the cyan).
+const HOLO = {
+  white: {
+    fill: 'rgba(2,22,32,0.62)', line: 'rgba(90,220,255,0.75)', title: '#bff4ff',
+    key: '#5fb5cc', val: '#e2fbff', mark: 'rgba(110,228,255,0.95)',
+  },
+  green: {
+    fill: 'rgba(2,28,26,0.55)', line: 'rgba(90,255,205,0.6)', title: '#9effdc',
+    key: '#56b89a', val: '#dcfff3', mark: 'rgba(110,255,210,0.9)',
+  },
+  sky: {
+    fill: 'rgba(4,16,34,0.55)', line: 'rgba(150,190,255,0.6)', title: '#cfe0ff',
+    key: '#7c97c4', val: '#e6eeff', mark: 'rgba(160,200,255,0.9)',
+  },
+  red: {
+    fill: 'rgba(30,18,2,0.66)', line: 'rgba(255,190,80,0.85)', title: '#ffcc66',
+    key: '#c7955a', val: '#fff0d6', mark: '#ffbe50',
+  },
+};
+const STYLES = {
+  unit: { themes: THEMES, accent: '#ff3b30' },
+  holo: { themes: HOLO, accent: '#4fd8ff' },
+};
+const TAU = Math.PI * 2;
 const PAD = 6;
 const TITLE_H = 13;
 const LINE_H = 11;
@@ -42,6 +67,7 @@ export class Hud {
     this.safeBottom = 0;
     this.scale = 1;
     this.glass = false; // glasses mode: brighter keys, no dark card fills
+    this.setStyle('unit');
     this.resize();
     addEventListener('resize', () => this.resize());
   }
@@ -65,6 +91,13 @@ export class Hud {
   setSafe(top, bottom) {
     this.safeTop = top / this.scale;
     this.safeBottom = bottom / this.scale;
+  }
+
+  // 'unit': the red/black surveillance look. 'holo': cyan holographic.
+  setStyle(name) {
+    this.style = STYLES[name] ? name : 'unit';
+    this.T = STYLES[this.style].themes;
+    this.accent = STYLES[this.style].accent;
   }
 
   setGlasses(on, scale) {
@@ -117,11 +150,15 @@ export class Hud {
       const alpha = clamp(1 - (now - t.seen - grace) / 600, 0, 1);
       if (alpha <= 0) continue;
       const card = describeTrack(t, st.host, now);
-      const th = THEMES[card.theme];
+      const th = this.T[card.theme];
       ctx.globalAlpha = alpha;
-      this.brackets(x0, y0, x1, y1, th.mark, t.id == null);
-      if (card.theme === 'red') this.reticle((x0 + x1) / 2, (y0 + y1) / 2, RED);
-      else this.plus((x0 + x1) / 2, (y0 + y1) / 2, RED);
+      if (this.style === 'holo') {
+        this.holoTarget(x0, y0, x1, y1, th.mark, t.id == null, now, t.born);
+      } else {
+        this.brackets(x0, y0, x1, y1, th.mark, t.id == null);
+        if (card.theme === 'red') this.reticle((x0 + x1) / 2, (y0 + y1) / 2, this.accent);
+        else this.plus((x0 + x1) / 2, (y0 + y1) / 2, this.accent);
+      }
       if (t.id != null || t.hits >= 2) cards.push({ ...card, alpha, mode: 'box', ax: x0, ay: y0, bx: x1, by: y1 });
     }
 
@@ -134,11 +171,11 @@ export class Hud {
       ctx.globalAlpha = 1;
       ctx.fillStyle = '#000';
       ctx.fillRect(x0, y0, x1 - x0, y1 - y0);
-      ctx.strokeStyle = RED;
+      ctx.strokeStyle = this.accent;
       ctx.lineWidth = 1;
       ctx.strokeRect(x0 + 0.5, y0 + 0.5, x1 - x0 - 1, y1 - y0 - 1);
       if (x1 - x0 > 40 && y1 - y0 > 9) {
-        ctx.fillStyle = RED;
+        ctx.fillStyle = this.accent;
         ctx.font = `bold 8px ${MONO}`;
         ctx.textBaseline = 'middle';
         ctx.fillText('MASKED', x0 + 4, (y0 + y1) / 2);
@@ -149,8 +186,8 @@ export class Hud {
       if (cue.alpha <= 0) continue;
       const [px, py] = map(cue.x, cue.y);
       ctx.globalAlpha = cue.alpha;
-      if (cue.marker === 'reticle') this.reticle(px, py, THEMES[cue.theme].mark);
-      else this.diamond(px, py, THEMES[cue.theme].mark);
+      if (cue.marker === 'reticle') this.reticle(px, py, this.T[cue.theme].mark);
+      else this.diamond(px, py, this.T[cue.theme].mark);
       cards.push({ ...cue, mode: cue.leader ? 'leader' : 'point', ax: px, ay: py });
     }
 
@@ -163,7 +200,8 @@ export class Hud {
     for (const c of cards) this.card(c, now);
 
     ctx.globalAlpha = 1;
-    this.crosshair(cx, cy);
+    if (this.style === 'holo') this.core(cx, cy, now, st.gauges);
+    else this.crosshair(cx, cy);
   }
 
   layout(cards) {
@@ -202,7 +240,8 @@ export class Hud {
 
   card(c, now) {
     const ctx = this.ctx;
-    const th = THEMES[c.theme];
+    const th = this.T[c.theme];
+    const holo = this.style === 'holo';
     ctx.globalAlpha = c.alpha ?? 1;
 
     if (c.mode === 'leader') {
@@ -214,14 +253,18 @@ export class Hud {
       ctx.stroke();
     }
 
-    ctx.fillStyle = this.glass ? '#000' : th.fill; // black is see-through on a reflector
-    ctx.fillRect(c.x, c.y, c.w, c.h);
-    ctx.strokeStyle = th.line;
-    ctx.lineWidth = 0.75;
-    ctx.strokeRect(c.x + 0.5, c.y + 0.5, c.w - 1, c.h - 1);
-    if (c.theme === 'red') {
-      ctx.fillStyle = RED;
-      ctx.fillRect(c.x, c.y - 1, 16, 2);
+    if (holo) {
+      this.holoPanel(c, th);
+    } else {
+      ctx.fillStyle = this.glass ? '#000' : th.fill; // black is see-through on a reflector
+      ctx.fillRect(c.x, c.y, c.w, c.h);
+      ctx.strokeStyle = th.line;
+      ctx.lineWidth = 0.75;
+      ctx.strokeRect(c.x + 0.5, c.y + 0.5, c.w - 1, c.h - 1);
+      if (c.theme === 'red') {
+        ctx.fillStyle = this.accent;
+        ctx.fillRect(c.x, c.y - 1, 16, 2);
+      }
     }
 
     // Typewriter reveal: a fixed budget of characters since the card appeared.
@@ -241,7 +284,12 @@ export class Hud {
     ctx.font = `bold 9px ${MONO}`;
     ctx.fillStyle = th.title;
     const title = take(c.title);
+    if (holo) {
+      ctx.shadowColor = th.mark;
+      ctx.shadowBlur = 6;
+    }
     ctx.fillText(title, c.x + PAD, c.y + PAD);
+    ctx.shadowBlur = 0;
     if (title.length < c.title.length) cursor = [c.x + PAD + title.length * this.cwTitle, c.y + PAD];
 
     ctx.font = `8px ${MONO}`;
@@ -321,11 +369,166 @@ export class Hud {
     ctx.stroke();
   }
 
+  // ---- holographic style ----
+
+  // Card with chamfered corners, a soft glow and a rule under the title.
+  holoPanel(c, th) {
+    const ctx = this.ctx;
+    const k = 6;
+    const { x, y, w, h } = c;
+    ctx.beginPath();
+    ctx.moveTo(x + k, y);
+    ctx.lineTo(x + w, y);
+    ctx.lineTo(x + w, y + h - k);
+    ctx.lineTo(x + w - k, y + h);
+    ctx.lineTo(x, y + h);
+    ctx.lineTo(x, y + k);
+    ctx.closePath();
+    ctx.fillStyle = this.glass ? '#000' : th.fill;
+    ctx.fill();
+    ctx.strokeStyle = th.line;
+    ctx.lineWidth = 1;
+    ctx.shadowColor = th.mark;
+    ctx.shadowBlur = 8;
+    ctx.stroke();
+    ctx.shadowBlur = 0;
+    // Title rule and a bright tab on the cut corner.
+    ctx.globalAlpha *= 0.6;
+    ctx.beginPath();
+    ctx.moveTo(x + PAD, y + PAD + TITLE_H - 2.5);
+    ctx.lineTo(x + w - PAD, y + PAD + TITLE_H - 2.5);
+    ctx.stroke();
+    ctx.globalAlpha /= 0.6;
+    ctx.fillStyle = th.mark;
+    ctx.fillRect(x + k + 2, y - 1.5, 18, 2);
+    ctx.fillRect(x + w - k - 8, y + h - 0.5, 6, 2);
+  }
+
+  // Target marker: rounded corners plus a segmented ring that turns.
+  // Pending targets spin faster with a dashed ring.
+  holoTarget(x0, y0, x1, y1, colour, pending, now, seed = 0) {
+    const ctx = this.ctx;
+    const w = x1 - x0;
+    const h = y1 - y0;
+    const r = clamp(Math.min(w, h) * 0.12, 4, 14);
+    const L = clamp(Math.min(w, h) * 0.2, 8, 26);
+    ctx.strokeStyle = colour;
+    ctx.lineWidth = 1.25;
+    ctx.shadowColor = colour;
+    ctx.shadowBlur = 6;
+    ctx.beginPath();
+    // Each corner: a short line, a quarter arc, a short line.
+    ctx.moveTo(x0, y0 + L); ctx.arcTo(x0, y0, x0 + L, y0, r); ctx.lineTo(x0 + L, y0);
+    ctx.moveTo(x1 - L, y0); ctx.arcTo(x1, y0, x1, y0 + L, r); ctx.lineTo(x1, y0 + L);
+    ctx.moveTo(x1, y1 - L); ctx.arcTo(x1, y1, x1 - L, y1, r); ctx.lineTo(x1 - L, y1);
+    ctx.moveTo(x0 + L, y1); ctx.arcTo(x0, y1, x0, y1 - L, r); ctx.lineTo(x0, y1 - L);
+    ctx.stroke();
+    ctx.shadowBlur = 0;
+
+    const cx = (x0 + x1) / 2;
+    const cy = (y0 + y1) / 2;
+    const R = clamp(Math.min(w, h) * 0.16, 7, 24);
+    const spin = ((now - seed) / (pending ? 500 : 2600)) % TAU;
+    ctx.lineWidth = 1.5;
+    for (let i = 0; i < 3; i++) {
+      const a = spin + (i * TAU) / 3;
+      ctx.beginPath();
+      ctx.arc(cx, cy, R, a, a + TAU / 6);
+      ctx.stroke();
+    }
+    ctx.lineWidth = 0.75;
+    const a0 = -spin * 0.6;
+    ctx.globalAlpha *= 0.55;
+    if (pending) ctx.setLineDash([2, 3]);
+    ctx.beginPath();
+    ctx.arc(cx, cy, R * 0.62, a0, a0 + TAU * 0.75);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.globalAlpha /= 0.55;
+    ctx.fillStyle = colour;
+    ctx.fillRect(cx - 1, cy - 1, 2, 2);
+  }
+
+  // Centre reticle: tick ring, two counter-rotating arc rings, and segmented
+  // gauges either side (detector rate on the left, speed on the right).
+  core(x, y, now, g = {}) {
+    const ctx = this.ctx;
+    const c = this.accent;
+    ctx.strokeStyle = c;
+    ctx.fillStyle = c;
+    ctx.shadowColor = c;
+    ctx.shadowBlur = 8;
+    ctx.globalAlpha = 0.9;
+
+    // Tick ring: 60 ticks, every fifth longer.
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    for (let i = 0; i < 60; i++) {
+      const a = (i / 60) * TAU;
+      const r0 = i % 5 ? 33 : 30;
+      ctx.moveTo(x + Math.cos(a) * r0, y + Math.sin(a) * r0);
+      ctx.lineTo(x + Math.cos(a) * 35, y + Math.sin(a) * 35);
+    }
+    ctx.globalAlpha = 0.45;
+    ctx.stroke();
+    ctx.globalAlpha = 0.9;
+
+    const t = now / 1000;
+    ctx.lineWidth = 2;
+    for (let i = 0; i < 4; i++) {
+      const a = t * 0.7 + (i * TAU) / 4;
+      ctx.beginPath();
+      ctx.arc(x, y, 24, a, a + TAU / 8);
+      ctx.stroke();
+    }
+    ctx.lineWidth = 1;
+    for (let i = 0; i < 2; i++) {
+      const a = -t * 1.3 + i * Math.PI;
+      ctx.beginPath();
+      ctx.arc(x, y, 16, a, a + TAU * 0.3);
+      ctx.stroke();
+    }
+    ctx.beginPath();
+    ctx.arc(x, y, 3, 0, TAU);
+    ctx.stroke();
+
+    // Segmented side gauges.
+    const gauge = (side, frac, label, value) => {
+      const n = 12;
+      const lit = Math.round(clamp(frac, 0, 1) * n);
+      const start = side < 0 ? Math.PI * 0.72 : Math.PI * 0.28;
+      const span = Math.PI * 0.56;
+      ctx.lineWidth = 3;
+      for (let i = 0; i < n; i++) {
+        const a = side < 0 ? start + (i / n) * span : start - (i / n) * span;
+        const b = side < 0 ? a + span / n - 0.03 : a - span / n + 0.03;
+        ctx.globalAlpha = i < lit ? 0.9 : 0.18;
+        ctx.beginPath();
+        ctx.arc(x, y, 46, Math.min(a, b), Math.max(a, b));
+        ctx.stroke();
+      }
+      ctx.globalAlpha = 0.85;
+      ctx.shadowBlur = 0;
+      ctx.font = `8px ${MONO}`;
+      ctx.textBaseline = 'middle';
+      ctx.textAlign = side < 0 ? 'right' : 'left';
+      ctx.fillText(label, x + side * 56, y - 6);
+      ctx.font = `bold 9px ${MONO}`;
+      ctx.fillText(value, x + side * 56, y + 6);
+      ctx.textAlign = 'left';
+      ctx.shadowBlur = 8;
+    };
+    if (g.det != null) gauge(-1, g.det / 30, 'DET', `${Math.round(g.det)} FPS`);
+    if (g.speed != null) gauge(1, g.speed / 80, 'SPD', `${Math.round(g.speed)} ${g.speedUnit || ''}`.trim());
+    ctx.shadowBlur = 0;
+    ctx.globalAlpha = 1;
+  }
+
   crosshair(x, y) {
     const ctx = this.ctx;
     ctx.globalAlpha = 0.95;
-    this.reticle(x, y, RED);
-    ctx.fillStyle = RED;
+    this.reticle(x, y, this.accent);
+    ctx.fillStyle = this.accent;
     ctx.fillRect(x - 1, y - 1, 2, 2);
   }
 }

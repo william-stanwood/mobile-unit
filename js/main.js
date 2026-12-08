@@ -125,6 +125,16 @@ function setGlasses(on) {
   measureSafe();
 }
 if (CONFIG.display.flip) document.body.classList.add(`flip-${CONFIG.display.flip}`);
+
+function setTheme(name, remember) {
+  document.body.classList.toggle('holo', name === 'holo');
+  hud.setStyle(name);
+  $('#style').textContent = `STYLE // ${name === 'holo' ? 'HOLO' : 'MOBILE UNIT'}`;
+  if (remember) localStorage.setItem('mu-theme', name);
+}
+const toggleTheme = () => setTheme(hud.style === 'holo' ? 'unit' : 'holo', true);
+setTheme(CONFIG.display.theme, false);
+$('#style').addEventListener('click', toggleTheme);
 setGlasses(CONFIG.display.glasses);
 
 // ---------------------------------------------------------------- detection
@@ -201,6 +211,7 @@ $('#export').addEventListener('click', onExportTap);
 addEventListener('keydown', (e) => {
   if (!engaged || e.target.closest?.('input, textarea')) return;
   if (e.key === 'f' || e.key === 'F') requestFlag();
+  if (e.key === 't' || e.key === 'T') toggleTheme();
   if (e.key === 'g' || e.key === 'G') setGlasses(!document.body.classList.contains('glasses'));
   if (e.key === ' ' && source?.kind === 'clip') {
     e.preventDefault();
@@ -592,6 +603,12 @@ function render(now) {
     }
   }
 
-  hud.draw({ tracks: tracker.tracks, plates: plates.list, cues: visibleCues, centre, host, interval: detInterval }, now, dt);
+  const metric = CONFIG.units === 'metric';
+  const gauges = {
+    det: detector && detInterval ? 1000 / detInterval : null,
+    speed: sensors.speed != null ? sensors.speed * (metric ? 3.6 : 2.237) : null,
+    speedUnit: metric ? 'KM/H' : 'MPH',
+  };
+  hud.draw({ tracks: tracker.tracks, plates: plates.list, gauges, cues: visibleCues, centre, host, interval: detInterval }, now, dt);
   requestAnimationFrame(render);
 }

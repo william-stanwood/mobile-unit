@@ -2,6 +2,10 @@
 
 A phone web app that opens the rear camera and draws a sci-fi, surveillance-style HUD over the live feed. It's useless on purpose: the point is the look and the hardware/software clash. The original brief is in [`BRIEF.md`](BRIEF.md).
 
+<img src="docs/holo-street.jpg" width="300" alt="The holographic HUD over a street scene: pedestrian cards, a rotating centre reticle with a detector-rate gauge, sky and tree tags">
+
+Two looks: **HOLO** (default), a cyan holographic style with rotating ring reticles, chamfered glowing panels and segmented gauges, and **MOBILE UNIT**, the original red-and-black surveillance style. Switch with the STYLE button on the boot screen (remembered on the device), `?theme=unit` / `?theme=holo`, or `T` on a keyboard.
+
 Everything runs in the browser. Detection runs on the phone and no frames are uploaded. The only frames ever saved are ones you flag, and they stay on the device until you export them. Licence plates are never read. The detector finds them only so it can cover them: the HUD draws a solid black mask over each one, the same mask is burned into thumbnails and flagged frames, and the vehicle card shows `PLATE FOUND // MASKED`.
 
 ## What's on screen
@@ -64,6 +68,7 @@ Then open `https://192.168.1.23:8080` on the phone. On an iPhone you also have t
 |---|---|
 | `F` | Flag the current frame |
 | `G` | Toggle glasses mode |
+| `T` | Switch between the HOLO and MOBILE UNIT styles |
 | `Space` | Pause or play a loaded clip, so you can stop on a mistake and flag it |
 
 ## Collecting real-world data: FLAG and EXPORT
@@ -93,6 +98,7 @@ A good routine is to record a drive with the phone's camera app, then on your Ma
 | `?model=coco` | Use the older COCO-SSD detector (80 classes, lighter download) instead of YOLO |
 | `?fast` | Use the 320-pixel YOLO model: about 1.7× quicker, worse on small or distant objects |
 | `?nogpu` | Run YOLO on WebAssembly even if the browser has WebGPU |
+| `?theme=holo` / `?theme=unit` | Pick the style for this visit |
 | `?hud` | **Glasses mode**: no video, black background, no scanlines or panels, larger and brighter type. Black is see-through on a beam splitter or birdbath, so only the HUD shows over the real world. `G` toggles it on a computer. |
 | `?flip=x` / `y` / `xy` | Mirror the whole screen, for a reflector that flips the image |
 
@@ -128,7 +134,7 @@ Plain HTML, CSS and JavaScript modules. There is no build step.
 ├── js/host.js        staged host-vehicle identification
 ├── js/sensors.js     GPS, compass/tilt, optional weather
 ├── js/sun.js         sun elevation/azimuth and time to sunset
-├── js/hud.js         canvas drawing: brackets, typed-out cards, reticles
+├── js/hud.js         canvas drawing: both styles' markers, typed-out cards, reticles, gauges
 ├── js/panels.js      DOM updates for the top bar and bottom panel
 ├── models/           the ONNX models and where they came from (see models/README.md)
 ├── tests/            end-to-end tests (Playwright)

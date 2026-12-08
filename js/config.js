@@ -44,6 +44,12 @@ export const CONFIG = {
     glasses: params.has('hud'),
     flip: ['x', 'y', 'xy'].includes(params.get('flip')) ? params.get('flip') : '',
     glassesScale: 1.35,
+    // 'holo': cyan holographic look (default). 'unit': the original red/black
+    // surveillance look. ?theme=unit or ?theme=holo, or the STYLE button on the
+    // boot screen (remembered on this device).
+    theme: ['holo', 'unit'].includes(params.get('theme'))
+      ? params.get('theme')
+      : localStorage.getItem('mu-theme') === 'unit' ? 'unit' : 'holo',
   },
 
   units: params.get('units') === 'metric' ? 'metric' : 'imperial',
