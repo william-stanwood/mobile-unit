@@ -930,7 +930,11 @@ function onVoiceCommand(cmd) {
 }
 
 // "2 vehicles, 1 pedestrian, 1 plate masked" for what is in view right now.
+// With no picture there is nothing to count, and "nothing in view" would
+// sound like a clear street: say why instead.
 function statusLine() {
+  if (camDown || camFaulted || !engaged) return 'Camera off: not watching';
+  if (state.covered) return 'Camera covered: not watching';
   const now = performance.now();
   const live = tracker.tracks.filter((t) => t.id != null && now - t.seen < 1500);
   return report(live, plates.list.length, videoFov()[0]);

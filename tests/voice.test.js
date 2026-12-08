@@ -249,6 +249,10 @@ test('?rig=ear: camera off at start, then on, then pulled and back: each is spok
     });
     await app.page.waitForFunction(() => SPOKEN.filter((u) => u.text === 'Camera off').length === 2);
     assert.equal(await app.page.evaluate(() => MU.tracker.tracks.length), 0, 'no stale tracks');
+    // "status" now: not "nothing in view", which would sound like a clear street.
+    await app.page.waitForFunction(() => RECS.at(-1)?.started, null, { timeout: 30000 });
+    await app.page.evaluate(() => RECS.at(-1).say('status'));
+    await app.page.waitForFunction(() => SPOKEN.some((u) => u.text === 'Camera off: not watching'));
     await app.page.waitForTimeout(800);
     assert.equal(await app.page.evaluate(() => MU.tracker.tracks.length), 0, 'detection paused while it is off');
     await app.page.evaluate(() => { CAM_OFF = false; });
@@ -363,11 +367,13 @@ function shutterClip(black = 2, open = 2) {
 }
 
 test('shutter: a black picture is "Camera covered" (detection paused, boxes cleared), then "Camera clear"', async () => {
-  const app = await openApp({ dets: [CAR], query: 'voice', video: shutterClip(2.5, 2.5), init: stubSpeech });
+  const app = await openApp({ dets: [CAR], query: 'voice&listen', video: shutterClip(2.5, 2.5), init: stubSpeech });
   try {
     await app.engage();
     await app.page.waitForFunction(() => SPOKEN.some((u) => u.text === 'Camera covered'), null, { timeout: 20000 });
     assert.equal(await app.page.evaluate(() => [MU.state.covered, MU.tracker.tracks.length].join()), 'true,0');
+    await app.page.evaluate(() => RECS.at(-1).say('status'));
+    assert.ok(await app.page.evaluate(() => SPOKEN.some((u) => u.text === 'Camera covered: not watching')), '"status" while covered says so');
     await app.page.waitForFunction(() => SPOKEN.some((u) => u.text === 'Camera clear'), null, { timeout: 20000 });
     await app.page.waitForFunction(() => !MU.state.covered && MU.tracker.tracks.length > 0);
     assert.match(await app.page.textContent('#boot-log'), /CAMERA COVERED \/\/ DETECTION PAUSED[\s\S]*CAMERA CLEAR/);
