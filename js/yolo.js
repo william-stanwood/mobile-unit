@@ -195,6 +195,8 @@ export async function loadYolo(cfg, log) {
   ort.env.wasm.wasmPaths = ORT_BASE;
   // Threads need cross-origin isolation, which GitHub Pages does not give us.
   ort.env.wasm.numThreads = self.crossOriginIsolated ? Math.min(4, navigator.hardwareConcurrency || 1) : 1;
+  // On WebAssembly, run inference in a worker so drawing never waits for it.
+  ort.env.wasm.proxy = !adapter && cfg.worker !== false;
 
   const [names, model] = await Promise.all([
     fetch(cfg.names).then((r) => r.json()),
@@ -215,7 +217,8 @@ export async function loadYolo(cfg, log) {
   const create = (eps) => ort.InferenceSession.create(model, { executionProviders: eps, graphOptimizationLevel: 'all' });
   let session;
   const run = async () => {
-    const t = new ort.Tensor('float32', input, [1, 3, size, size]);
+    // The worker proxy takes ownership of the buffer it is given, so hand it a copy.
+    const t = new ort.Tensor('float32', ort.env.wasm.proxy ? input.slice() : input, [1, 3, size, size]);
     const res = await session.run({ [session.inputNames[0]]: t });
     return res[session.outputNames[0]];
   };

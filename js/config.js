@@ -16,6 +16,7 @@ export const CONFIG = {
       names: 'models/oiv7-classes.json',
       size: params.has('fast') ? 320 : 416, // fixed when the model was exported
       webgpu: !params.has('nogpu'), // ?nogpu forces WebAssembly
+      worker: !params.has('noworker'), // WebAssembly runs in a worker unless ?noworker
     },
     base: 'lite_mobilenet_v2', // COCO-SSD base model
     minScore: params.get('model') === 'coco' ? 0.45 : 0.25, // Open Images scores run lower

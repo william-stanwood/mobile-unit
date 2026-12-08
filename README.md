@@ -100,6 +100,7 @@ A good routine is to record a drive with the phone's camera app, then on your Ma
 | `?model=coco` | Use the older COCO-SSD detector (80 classes, lighter download) instead of YOLO |
 | `?fast` | Use the 320-pixel YOLO model: about 1.7× quicker, worse on small or distant objects |
 | `?nogpu` | Run YOLO on WebAssembly even if the browser has WebGPU |
+| `?noworker` | On WebAssembly, run YOLO on the page's main thread instead of a worker (for comparison; the HUD stutters) |
 | `?theme=holo` / `?theme=unit` | Pick the style for this visit |
 | `?hud` | **Glasses mode**: no video, black background, no scanlines or panels, larger and brighter type. Black is see-through on a beam splitter or birdbath, so only the HUD shows over the real world. `G` toggles it on a computer. |
 | `?flip=x` / `y` / `xy` | Mirror the whole screen, for a reflector that flips the image |
@@ -147,7 +148,7 @@ Plain HTML, CSS and JavaScript modules. There is no build step.
 
 Detection and drawing run on separate loops. Detection runs as fast as the phone allows, on a 416-pixel-wide copy of the frame. Drawing runs every display frame and glides each box toward its latest position, so the HUD stays smooth even when detection is slower. The CAM line shows the live detector rate and backend (`DET 18FPS WEBGPU`).
 
-The YOLO model (14 MB) is served from this site; ONNX Runtime Web loads from jsDelivr. WebGPU is used where the browser has it (Safari on iOS 26, recent Chrome), WebAssembly otherwise. If ONNX Runtime fails to load, the app falls back to COCO-SSD (TensorFlow.js, from jsDelivr and Google's model storage). After the first visit the browser cache serves everything.
+The YOLO model (14 MB) is served from this site; ONNX Runtime Web loads from jsDelivr. WebGPU is used where the browser has it (Safari on iOS 26, recent Chrome), WebAssembly otherwise. On WebAssembly the model runs in a worker, so drawing stays at the display's frame rate while detection works in the background (measured in headless Chromium: 60 fps HUD with the worker, 5 fps without, both at 5 detections a second). If ONNX Runtime fails to load, the app falls back to COCO-SSD (TensorFlow.js, from jsDelivr and Google's model storage). After the first visit the browser cache serves everything.
 
 The model licence is AGPL-3.0 (Ultralytics). See [`models/README.md`](models/README.md).
 
