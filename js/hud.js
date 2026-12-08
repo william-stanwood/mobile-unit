@@ -236,6 +236,7 @@ export class Hud {
     for (const hc of st.centre) cards.push({ ...hc, mode: 'leader', ax: cx, ay: cy });
 
     this.layout(cards);
+    this.lastCards = cards; // for tests
     for (const c of cards) this.card(c, now);
 
     ctx.globalAlpha = 1;
@@ -275,16 +276,21 @@ export class Hud {
       c.x = clamp(c.x, 4, this.W - c.w - 4);
       c.y = clamp(c.y, top, Math.max(top, bot - c.h));
     }
-    // Push overlapping cards downward, top to bottom.
+    // Place cards top to bottom. A card that overlaps one already placed
+    // moves to the nearest free spot above or below it that stays on screen;
+    // if there's none, it keeps its place and overlaps.
     cards.sort((a, b) => a.y - b.y);
-    for (let i = 1; i < cards.length; i++) {
-      const c = cards[i];
-      for (let j = 0; j < i; j++) {
-        const o = cards[j];
-        if (c.x < o.x + o.w && o.x < c.x + c.w && c.y < o.y + o.h && o.y < c.y + c.h) {
-          c.y = o.y + o.h + 3;
-        }
+    const placed = [];
+    const hits = (c, x, y) => placed.some((o) => x < o.x + o.w && o.x < x + c.w && y < o.y + o.h && o.y < y + c.h);
+    for (const c of cards) {
+      if (hits(c, c.x, c.y)) {
+        const spots = placed
+          .flatMap((o) => [[c.x, o.y + o.h + 3], [c.x, o.y - c.h - 3], [o.x + o.w + 3, c.y], [o.x - c.w - 3, c.y]])
+          .filter(([x, y]) => x >= 4 && x + c.w <= this.W - 4 && y >= top && y + c.h <= bot && !hits(c, x, y));
+        const d = ([x, y]) => Math.hypot(x - c.x, y - c.y);
+        if (spots.length) [c.x, c.y] = spots.reduce((a, p) => (d(p) < d(a) ? p : a));
       }
+      placed.push(c);
     }
   }
 

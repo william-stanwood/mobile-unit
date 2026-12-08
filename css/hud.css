@@ -330,6 +330,16 @@ body.glasses .k { color: #bdbdbd; }
 /* ?hudrect: only the lens patch is visible, so the bars go too. */
 body.glasses.hudrect #topbar { display: none; }
 
+/* Landscape on a short screen (a phone on its side, or display glasses that
+   mirror it at 16:9): the top bar's lines go into two columns so it takes half
+   the height. */
+@media (orientation: landscape) and (max-height: 500px) {
+  .tb-left { display: grid; grid-template-columns: auto auto; column-gap: 20px; align-content: start; }
+  .tb-right { display: grid; grid-template-columns: auto auto; column-gap: 14px; align-content: start; }
+  .tb-right .rec { grid-column: 2; grid-row: 1; }
+  .tb-right #tb-host { grid-column: 1; grid-row: 1; }
+}
+
 /* Mirror everything for reflectors that flip the image (?flip=x, y or xy). */
 body.flip-x #stage { transform: scaleX(-1); }
 body.flip-y #stage { transform: scaleY(-1); }

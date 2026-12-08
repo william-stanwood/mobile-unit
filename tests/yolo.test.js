@@ -106,6 +106,44 @@ test('YOLO path: plates are masked on the HUD and in thumbnails; hands and trees
   }
 });
 
+test('landscape glasses mode (display glasses mirror the phone at 16:9): compact top bar, cards on screen and apart', async () => {
+  const app = await openApp({
+    yolo: 'stub',
+    query: 'hud',
+    viewport: { width: 844, height: 390 },
+    yoloDets: [
+      { cls: CLS.car, score: 0.85, box: [0.05, 0.45, 0.5, 0.2] },
+      { cls: CLS.plate, score: 0.6, box: [0.22, 0.56, 0.12, 0.05] },
+      { cls: CLS.hand, score: 0.8, box: [0.65, 0.6, 0.35, 0.4] },
+      { cls: CLS.tree, score: 0.7, box: [0.6, 0.0, 0.3, 0.35] },
+      { cls: CLS.man, score: 0.7, box: [0.42, 0.3, 0.06, 0.2] },
+    ],
+  });
+  try {
+    await app.engage();
+    await app.page.waitForFunction(() => (MU.hud.lastCards || []).length >= 4, null, { timeout: 30000 });
+    await app.page.waitForTimeout(500);
+    const r = await app.page.evaluate(() => ({
+      bar: document.querySelector('#topbar').getBoundingClientRect().height,
+      W: MU.hud.W,
+      H: MU.hud.H,
+      cards: MU.hud.lastCards.map((c) => [c.title, c.x, c.y, c.w, c.h]),
+    }));
+    assert.ok(r.bar < 390 * 0.2, `top bar ${r.bar}px`);
+    for (const [t, x, y, w, h] of r.cards) assert.ok(x >= 0 && y >= 0 && x + w <= r.W + 0.5 && y + h <= r.H + 0.5, `${t} on screen`);
+    for (let i = 0; i < r.cards.length; i++) {
+      for (let j = i + 1; j < r.cards.length; j++) {
+        const [a, ax, ay, aw, ah] = r.cards[i];
+        const [b, bx, by, bw, bh] = r.cards[j];
+        assert.ok(!(ax < bx + bw && bx < ax + aw && ay < by + bh && by < ay + ah), `${a} overlaps ${b}`);
+      }
+    }
+    assert.deepEqual(app.errors, []);
+  } finally {
+    await app.close();
+  }
+});
+
 test('real model finds the bus and the people in a street photo', async () => {
   const app = await openApp({ yolo: 'real', query: 'nogpu' });
   try {

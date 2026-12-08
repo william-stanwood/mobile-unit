@@ -87,6 +87,7 @@ Glasses mode is built for looking at the phone through a beam splitter, a birdba
 - `flip` / `camflip`: undo whatever the reflector and the camera mirror do. If text reads backwards, change `flip`; if the car is drawn upside down, change `camflip`.
 - `hudrect` / `hudscale`: only if a lens shows you just part of the screen. Leave them out for display glasses.
 - `detfps=8` keeps the phone cooler; `voice` speaks new vehicles and pedestrians.
+- Display glasses (XREAL, VITURE…) mirror the phone at 16:9, so turn the phone on its side: in landscape the top bar folds into two columns and the cards rearrange to stay on screen.
 - Press `C` (keyboard) and line the grid up with the world; it's saved on the device. A Bluetooth presentation clicker flags frames.
 
 ### Voice
@@ -206,7 +207,7 @@ The suite opens the app in headless Chromium with a fake camera. Most tests stub
 
 ## Status
 
-Working, and covered by 21 automated tests (see above). Testing so far has been in headless and desktop Chromium, with fake cameras playing synthetic scenes and a real street photo, at a phone-sized viewport. There, the real YOLO model takes 180–200 ms a pass on single-threaded WebAssembly, and the HUD holds 60 fps because detection runs in a worker. It has not been run on a real iPhone yet, so the 15+ fps target from the brief is unverified. Check the `DET` figure in the CAM line on the phone.
+Working, and covered by 22 automated tests (see above). Testing so far has been in headless and desktop Chromium, with fake cameras playing synthetic scenes and a real street photo, at a phone-sized viewport. There, the real YOLO model takes 180–200 ms a pass on single-threaded WebAssembly, and the HUD holds 60 fps because detection runs in a worker. It has not been run on a real iPhone yet, so the 15+ fps target from the brief is unverified. Check the `DET` figure in the CAM line on the phone.
 
 ## Ideas for next
 

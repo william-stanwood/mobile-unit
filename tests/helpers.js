@@ -95,7 +95,7 @@ async function openApp(options = {}) {
     ],
   });
   const context = await browser.newContext({
-    viewport: { width: 390, height: 844 },
+    viewport: options.viewport || { width: 390, height: 844 },
     isMobile: true,
     hasTouch: true,
     acceptDownloads: true,
