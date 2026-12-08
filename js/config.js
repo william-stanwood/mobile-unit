@@ -37,6 +37,15 @@ export const CONFIG = {
   trackTimeoutMs: 900, // drop a track after this long unseen
   recentReads: 6,      // thumbnails kept in the RECENT READS strip
 
+  // Glasses mode (?hud): no video, black background (black is see-through on
+  // a beam splitter or birdbath), bigger and brighter type. ?flip=x, y or xy
+  // mirrors the whole screen for a reflector that flips the image.
+  display: {
+    glasses: params.has('hud'),
+    flip: ['x', 'y', 'xy'].includes(params.get('flip')) ? params.get('flip') : '',
+    glassesScale: 1.35,
+  },
+
   units: params.get('units') === 'metric' ? 'metric' : 'imperial',
 
   // Weather is the one thing that talks to a server (Open-Meteo, coarse

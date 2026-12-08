@@ -307,3 +307,26 @@ body.live #boot { display: none; }
 }
 #toast.show { opacity: 1; }
 #stage.flash #fx { box-shadow: inset 0 0 0 3px var(--red); }
+
+/* ------------------------------------------------------------ glasses mode (?hud) */
+/* Seen through a beam splitter or birdbath, black is transparent and anything
+   lit adds light over the real world. So: no video, no scanlines or grain, no
+   panels, and brighter, bigger type. */
+
+body.glasses #feed { opacity: 0; }
+body.glasses #fx,
+body.glasses #bottom,
+body.glasses #actions,
+body.glasses .scanbar { display: none; }
+body.glasses #topbar {
+  background: #000;
+  border-bottom-color: rgba(255, 255, 255, 0.35);
+  font-size: 11px;
+}
+body.glasses .tb-title { font-size: 14px; }
+body.glasses .k { color: #bdbdbd; }
+
+/* Mirror everything for reflectors that flip the image (?flip=x, y or xy). */
+body.flip-x #stage { transform: scaleX(-1); }
+body.flip-y #stage { transform: scaleY(-1); }
+body.flip-xy #stage { transform: scale(-1, -1); }

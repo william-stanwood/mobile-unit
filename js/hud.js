@@ -40,6 +40,8 @@ export class Hud {
     this.video = video;
     this.safeTop = 0;
     this.safeBottom = 0;
+    this.scale = 1;
+    this.glass = false; // glasses mode: brighter keys, no dark card fills
     this.resize();
     addEventListener('resize', () => this.resize());
   }
@@ -47,11 +49,12 @@ export class Hud {
   resize() {
     const dpr = Math.min(devicePixelRatio || 1, 2);
     const r = this.c.getBoundingClientRect();
-    this.W = r.width;
-    this.H = r.height;
+    // Everything is drawn in logical units; scale > 1 makes it all bigger.
+    this.W = r.width / this.scale;
+    this.H = r.height / this.scale;
     this.c.width = Math.round(r.width * dpr);
     this.c.height = Math.round(r.height * dpr);
-    this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    this.ctx.setTransform(dpr * this.scale, 0, 0, dpr * this.scale, 0, 0);
     this.ctx.font = `8px ${MONO}`;
     this.cw = this.ctx.measureText('M').width;
     this.ctx.font = `bold 9px ${MONO}`;
@@ -60,8 +63,14 @@ export class Hud {
 
   // Area not covered by the top bar / bottom panel, in CSS px.
   setSafe(top, bottom) {
-    this.safeTop = top;
-    this.safeBottom = bottom;
+    this.safeTop = top / this.scale;
+    this.safeBottom = bottom / this.scale;
+  }
+
+  setGlasses(on, scale) {
+    this.glass = on;
+    this.scale = on ? scale : 1;
+    this.resize();
   }
 
   // Normalised video coords -> screen coords, matching object-fit: cover.
@@ -205,7 +214,7 @@ export class Hud {
       ctx.stroke();
     }
 
-    ctx.fillStyle = th.fill;
+    ctx.fillStyle = this.glass ? '#000' : th.fill; // black is see-through on a reflector
     ctx.fillRect(c.x, c.y, c.w, c.h);
     ctx.strokeStyle = th.line;
     ctx.lineWidth = 0.75;
@@ -240,7 +249,7 @@ export class Hud {
       if (cursor || budget <= 0) return;
       const y = c.y + PAD + TITLE_H + i * LINE_H;
       const k = take(key);
-      ctx.fillStyle = th.key;
+      ctx.fillStyle = this.glass ? th.mark : th.key;
       ctx.fillText(k, c.x + PAD, y);
       if (k.length < key.length) {
         cursor = [c.x + PAD + k.length * this.cw, y];

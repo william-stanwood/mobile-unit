@@ -63,6 +63,7 @@ Then open `https://192.168.1.23:8080` on the phone. On an iPhone you also have t
 | Key | Action |
 |---|---|
 | `F` | Flag the current frame |
+| `G` | Toggle glasses mode |
 | `Space` | Pause or play a loaded clip, so you can stop on a mistake and flag it |
 
 ## Collecting real-world data: FLAG and EXPORT
@@ -92,6 +93,8 @@ A good routine is to record a drive with the phone's camera app, then on your Ma
 | `?model=coco` | Use the older COCO-SSD detector (80 classes, lighter download) instead of YOLO |
 | `?fast` | Use the 320-pixel YOLO model: about 1.7× quicker, worse on small or distant objects |
 | `?nogpu` | Run YOLO on WebAssembly even if the browser has WebGPU |
+| `?hud` | **Glasses mode**: no video, black background, no scanlines or panels, larger and brighter type. Black is see-through on a beam splitter or birdbath, so only the HUD shows over the real world. `G` toggles it on a computer. |
+| `?flip=x` / `y` / `xy` | Mirror the whole screen, for a reflector that flips the image |
 
 Combine them with `&`, e.g. `?weather&units=metric`.
 

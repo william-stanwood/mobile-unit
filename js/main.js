@@ -112,9 +112,20 @@ document.addEventListener('visibilitychange', () => {
 
 function measureSafe() {
   const top = $('#topbar').getBoundingClientRect().bottom;
-  const bottom = innerHeight - $('#bottom').getBoundingClientRect().top;
+  const glasses = document.body.classList.contains('glasses');
+  const bottom = glasses ? 0 : innerHeight - $('#bottom').getBoundingClientRect().top;
   hud.setSafe(top, bottom);
 }
+
+// Glasses mode: for looking at the screen through a beam splitter or birdbath.
+// The video keeps running for the detector but is not shown.
+function setGlasses(on) {
+  document.body.classList.toggle('glasses', on);
+  hud.setGlasses(on, CONFIG.display.glassesScale);
+  measureSafe();
+}
+if (CONFIG.display.flip) document.body.classList.add(`flip-${CONFIG.display.flip}`);
+setGlasses(CONFIG.display.glasses);
 
 // ---------------------------------------------------------------- detection
 
@@ -190,6 +201,7 @@ $('#export').addEventListener('click', onExportTap);
 addEventListener('keydown', (e) => {
   if (!engaged || e.target.closest?.('input, textarea')) return;
   if (e.key === 'f' || e.key === 'F') requestFlag();
+  if (e.key === 'g' || e.key === 'G') setGlasses(!document.body.classList.contains('glasses'));
   if (e.key === ' ' && source?.kind === 'clip') {
     e.preventDefault();
     video.paused ? video.play() : video.pause();

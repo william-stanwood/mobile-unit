@@ -137,3 +137,25 @@ test('double-tap cycles the scene mode', async () => {
     await app.close();
   }
 });
+
+test('glasses mode (?hud&flip=x): no video, no panels, bigger HUD, mirrored', async () => {
+  const app = await openApp({ dets: [CAR], query: 'hud&flip=x' });
+  try {
+    await app.engage();
+    await app.page.waitForFunction(() => MU.tracker.tracks.some((t) => t.id != null));
+    const s = await app.page.evaluate(() => ({
+      glasses: document.body.classList.contains('glasses'),
+      video: getComputedStyle(document.querySelector('#feed')).opacity,
+      bottom: getComputedStyle(document.querySelector('#bottom')).display,
+      fx: getComputedStyle(document.querySelector('#fx')).display,
+      flip: getComputedStyle(document.querySelector('#stage')).transform,
+    }));
+    assert.deepEqual(s, { glasses: true, video: '0', bottom: 'none', fx: 'none', flip: 'matrix(-1, 0, 0, 1, 0, 0)' });
+    // G toggles back to the normal view.
+    await app.page.keyboard.press('g');
+    assert.equal(await app.page.evaluate(() => document.body.classList.contains('glasses')), false);
+    assert.deepEqual(app.errors, []);
+  } finally {
+    await app.close();
+  }
+});
