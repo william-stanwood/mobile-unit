@@ -1,0 +1,137 @@
+// Shared test helpers: a static file server for the app, and a browser page
+// with a fake camera and a stubbed detector, so tests run offline and give
+// the same result every time.
+
+const http = require('node:http');
+const fs = require('node:fs');
+const path = require('node:path');
+const { chromium } = require('playwright');
+
+const ROOT = path.resolve(__dirname, '..');
+const TYPES = {
+  '.html': 'text/html',
+  '.js': 'text/javascript',
+  '.mjs': 'text/javascript',
+  '.css': 'text/css',
+  '.json': 'application/json',
+  '.onnx': 'application/octet-stream',
+  '.wasm': 'application/wasm',
+  '.png': 'image/png',
+};
+
+function serve() {
+  const server = http.createServer((req, res) => {
+    const rel = decodeURIComponent(req.url.split('?')[0]).replace(/\/$/, '/index.html');
+    const file = path.join(ROOT, rel);
+    if (!file.startsWith(ROOT)) {
+      res.writeHead(403);
+      return res.end();
+    }
+    fs.readFile(file, (err, data) => {
+      if (err) {
+        res.writeHead(404);
+        return res.end();
+      }
+      res.writeHead(200, { 'content-type': TYPES[path.extname(file)] || 'application/octet-stream' });
+      res.end(data);
+    });
+  });
+  return new Promise((resolve) => server.listen(0, () => resolve(server)));
+}
+
+// Fake TensorFlow.js + COCO-SSD. Detections come from window.MU_STUB_DETS,
+// given as fractions of the frame, so each test can set up its own scene.
+const STUB_LIBS = `
+window.tf = { setBackend: async () => true, ready: async () => {}, getBackend: () => 'stub' };
+window.cocoSsd = { load: async () => ({ detect: async (src) => {
+  const W = src.width || 320, H = src.height || 180;
+  return (window.MU_STUB_DETS || []).map((d) => ({
+    class: d.class, score: d.score,
+    bbox: [d.box[0] * W, d.box[1] * H, d.box[2] * W, d.box[3] * H],
+  }));
+} }) };`;
+
+/**
+ * Opens the app in a phone-sized page.
+ * options.dets   — stub detections ([{ class, score, box: [x, y, w, h] fractions }])
+ * options.cdn    — 'stub' (default), 'block' (detector libraries fail to load),
+ *                  or a function(route) to handle CDN requests yourself
+ * options.query  — extra URL query, e.g. 'hud' or 'theme=holo'
+ */
+async function openApp(options = {}) {
+  const server = await serve();
+  const browser = await chromium.launch({
+    args: ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream', '--enable-unsafe-swiftshader'],
+  });
+  const context = await browser.newContext({
+    viewport: { width: 390, height: 844 },
+    isMobile: true,
+    hasTouch: true,
+    acceptDownloads: true,
+    geolocation: { latitude: 41.59, longitude: -93.62, accuracy: 5 },
+    permissions: ['geolocation', 'camera'],
+    timezoneId: 'America/Chicago',
+  });
+  const page = await context.newPage();
+  const errors = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  page.on('console', (m) => {
+    if (m.type() === 'error') errors.push(m.text());
+  });
+  page.on('dialog', (d) => d.accept());
+
+  await page.addInitScript((dets) => (window.MU_STUB_DETS = dets), options.dets || []);
+  const cdn = options.cdn || 'stub';
+  await page.route('https://cdn.jsdelivr.net/**', (route) => {
+    if (typeof cdn === 'function') return cdn(route);
+    if (cdn === 'block') return route.abort();
+    const url = route.request().url();
+    // tf.min.js gets the whole stub; coco-ssd gets an empty script.
+    return route.fulfill({ contentType: 'text/javascript', body: url.includes('tfjs@') ? STUB_LIBS : '' });
+  });
+  await page.route('https://storage.googleapis.com/**', (route) => route.abort());
+  await page.route('https://api.open-meteo.com/**', (route) => route.abort());
+
+  const query = ['debug', options.query].filter(Boolean).join('&');
+  await page.goto(`http://localhost:${server.address().port}/?${query}`);
+
+  return {
+    page,
+    errors,
+    async engage() {
+      await page.click('#engage');
+      await page.waitForSelector('body.live', { timeout: 60000 });
+    },
+    async close() {
+      await browser.close();
+      server.close();
+    },
+  };
+}
+
+// Reads the file list out of a ZIP (stored entries) without any library.
+function zipEntries(buf) {
+  const names = [];
+  let i = buf.length - 22;
+  while (i >= 0 && buf.readUInt32LE(i) !== 0x06054b50) i--;
+  if (i < 0) throw new Error('no end-of-central-directory record');
+  const count = buf.readUInt16LE(i + 10);
+  let p = buf.readUInt32LE(i + 16);
+  for (let n = 0; n < count; n++) {
+    if (buf.readUInt32LE(p) !== 0x02014b50) throw new Error('bad central directory entry');
+    const nameLen = buf.readUInt16LE(p + 28);
+    const extra = buf.readUInt16LE(p + 30);
+    const comment = buf.readUInt16LE(p + 32);
+    const size = buf.readUInt32LE(p + 24);
+    const local = buf.readUInt32LE(p + 42);
+    const name = buf.toString('utf8', p + 46, p + 46 + nameLen);
+    const localNameLen = buf.readUInt16LE(local + 26);
+    const localExtra = buf.readUInt16LE(local + 28);
+    const start = local + 30 + localNameLen + localExtra;
+    names.push({ name, data: buf.subarray(start, start + size) });
+    p += 46 + nameLen + extra + comment;
+  }
+  return names;
+}
+
+module.exports = { openApp, zipEntries, ROOT };
