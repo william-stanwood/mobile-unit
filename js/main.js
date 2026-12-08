@@ -128,7 +128,9 @@ function measureSafe() {
 function setGlasses(on) {
   document.body.classList.toggle('glasses', on);
   document.body.classList.toggle('hudrect', on && !!CONFIG.display.hudrect);
+  document.body.classList.toggle('patchgrid', on && CONFIG.display.patchGrid);
   hud.rect = CONFIG.display.hudrect;
+  hud.patchGrid = CONFIG.display.patchGrid;
   hud.setGlasses(on, CONFIG.display.glassesScale);
   measureSafe();
 }

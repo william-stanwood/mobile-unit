@@ -222,6 +222,30 @@ test('lens patch (?hud&hudrect=160,160&hudscale=0.6): HUD drawn only inside the 
   }
 });
 
+test('finding the lens patch: ?patchgrid labels the screen; ?hudat centres the patch there', async () => {
+  const app = await openApp({ dets: [CAR], query: 'hud&patchgrid' });
+  try {
+    await app.engage();
+    await app.page.waitForTimeout(300);
+    // Grid drawn over the whole screen, HUD not drawn.
+    const lit = await app.page.evaluate(() => {
+      const c = document.querySelector('#hud');
+      const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data;
+      let n = 0;
+      for (let i = 3; i < d.length; i += 4) if (d[i]) n++;
+      return { frac: n / (c.width * c.height), cards: (MU.hud.lastCards || []).length };
+    });
+    assert.ok(lit.frac > 0.05, `grid covers the screen (${lit.frac})`);
+    assert.equal(lit.cards, 0);
+    await app.page.goto(app.page.url().replace('patchgrid', 'hudrect=130,130&hudat=300,180'));
+    await app.engage();
+    assert.deepEqual(await app.page.evaluate(() => MU.hud.R), { x: 235, y: 115, w: 130, h: 130 });
+    assert.deepEqual(app.errors, []);
+  } finally {
+    await app.close();
+  }
+});
+
 test('holographic style is the default; ?theme=unit and the STYLE button switch it', async () => {
   const app = await openApp();
   try {

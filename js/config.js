@@ -68,10 +68,17 @@ export const CONFIG = {
     hudrect: (() => {
       const v = (params.get('hudrect') || '').split(',').map(Number);
       if (!v.every((n) => Number.isFinite(n) && n >= 0)) return null;
-      if (v.length === 2 && v[0] > 0 && v[1] > 0) return { w: v[0], h: v[1] };
+      // ?hudat=cx,cy (CSS px) centres a w,h patch on that point instead.
+      const at = (params.get('hudat') || '').split(',').map(Number);
+      const c = at.length === 2 && at.every((n) => Number.isFinite(n) && n >= 0) ? { cx: at[0], cy: at[1] } : {};
+      if (v.length === 2 && v[0] > 0 && v[1] > 0) return { w: v[0], h: v[1], ...c };
       if (v.length === 4 && v[2] > 0 && v[3] > 0) return { x: v[0], y: v[1], w: v[2], h: v[3] };
       return null;
     })(),
+    // Glasses mode: a grid of labelled cells over the whole screen instead of
+    // the HUD. Look through the lens, read the label in the middle, and use it
+    // as ?hudat=. See BUILD notes in the README.
+    patchGrid: params.has('patchgrid'),
     // A periscope mirror in front of the camera flips its image. ?camflip=x,
     // y or xy undoes that before detection, in saved frames and on screen.
     // Starting calibration for glasses mode: ?calib=zoom,dx,dy (e.g. 0.8,0,-0.05).

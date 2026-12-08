@@ -328,7 +328,8 @@ body.glasses #topbar {
 body.glasses .tb-title { font-size: 14px; }
 body.glasses .k { color: #bdbdbd; }
 /* ?hudrect: only the lens patch is visible, so the bars go too. */
-body.glasses.hudrect #topbar { display: none; }
+body.glasses.hudrect #topbar,
+body.glasses.patchgrid #topbar { display: none; }
 
 /* Landscape on a short screen (a phone on its side, or display glasses that
    mirror it at 16:9): the top bar's lines go into two columns so it takes half

@@ -105,8 +105,8 @@ export class Hud {
     const px = (v, full) => (v <= 1 ? v * full : v);
     const w = Math.min(px(q.w, sw), sw);
     const h = Math.min(px(q.h, sh), sh);
-    const x = q.x == null ? (sw - w) / 2 : Math.min(px(q.x, sw), sw - w);
-    const y = q.y == null ? (sh - h) / 2 : Math.min(px(q.y, sh), sh - h);
+    const x = q.cx != null ? clamp(q.cx - w / 2, 0, sw - w) : q.x == null ? (sw - w) / 2 : Math.min(px(q.x, sw), sw - w);
+    const y = q.cy != null ? clamp(q.cy - h / 2, 0, sh - h) : q.y == null ? (sh - h) / 2 : Math.min(px(q.y, sh), sh - h);
     return { x: Math.round(x), y: Math.round(y), w: Math.round(w), h: Math.round(h) };
   }
 
@@ -170,6 +170,7 @@ export class Hud {
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.clearRect(0, 0, this.c.width, this.c.height);
     ctx.restore();
+    if (this.glass && this.patchGrid) return this.grid();
     const clip = this.glass && this.rect;
     if (clip) {
       ctx.save();
@@ -470,6 +471,35 @@ export class Hud {
       ctx.setLineDash([3, 3]);
       ctx.strokeRect(0.5, 0.5, this.W - 1, this.H - 1);
       ctx.setLineDash([]);
+    }
+    ctx.restore();
+  }
+
+  // Finding the lens patch: cells over the whole screen, each labelled with
+  // its centre in CSS px. The one in the middle of the lens view is ?hudat=.
+  grid() {
+    const ctx = this.ctx;
+    const dpr = this.dpr;
+    ctx.save();
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    const r = this.c.getBoundingClientRect();
+    const step = 40;
+    ctx.strokeStyle = this.accent;
+    ctx.fillStyle = this.accent;
+    ctx.lineWidth = 1;
+    ctx.font = `bold 9px ${MONO}`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    for (let y = 0; y < r.height; y += step) {
+      for (let x = 0; x < r.width; x += step) {
+        ctx.globalAlpha = 0.35;
+        ctx.strokeRect(x + 0.5, y + 0.5, step - 1, step - 1);
+        ctx.globalAlpha = 1;
+        const cx = x + step / 2;
+        const cy = y + step / 2;
+        ctx.fillText(String(cx), cx, cy - 6);
+        ctx.fillText(String(cy), cx, cy + 6);
+      }
     }
     ctx.restore();
   }
