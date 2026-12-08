@@ -208,6 +208,11 @@ html, body {
   z-index: 10;
 }
 body.live #boot { display: none; }
+/* Short screens (a phone on its side): the boot screen scrolls instead of
+   cutting off its top and bottom. */
+@media (max-height: 520px) {
+  #boot { place-items: start center; overflow-y: auto; }
+}
 .boot-inner { width: min(100%, 340px); }
 .boot-kicker { color: var(--red); margin: 0 0 4px; font-weight: 700; }
 #boot h1 {
@@ -244,6 +249,13 @@ body.live #boot { display: none; }
 #engage:active { background: rgba(var(--red-rgb), 0.3); }
 .clip {
   display: block;
+  box-sizing: border-box;
+  width: 100%;
+  background: transparent;
+  font: inherit;
+  letter-spacing: inherit;
+  text-transform: inherit;
+  border-radius: 0;
   margin-top: 10px;
   padding: 10px;
   text-align: center;

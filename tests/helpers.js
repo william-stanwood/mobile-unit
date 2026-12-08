@@ -89,7 +89,8 @@ async function openApp(options = {}) {
   const browser = await chromium.launch({
     args: [
       '--use-fake-ui-for-media-stream',
-      '--use-fake-device-for-media-stream',
+      // cameras: how many fake cameras the browser offers (default 1)
+      options.cameras ? `--use-fake-device-for-media-stream=device-count=${options.cameras}` : '--use-fake-device-for-media-stream',
       '--enable-unsafe-swiftshader',
       // audio: a WAV file played (looped) as the microphone
       ...(options.audio ? [`--use-file-for-fake-audio-capture=${options.audio}`] : []),

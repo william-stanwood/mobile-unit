@@ -111,6 +111,10 @@ Press `L` (or tap **VOICE**) to give it spoken commands. It listens one of two w
 
 While the microphone is open, the HUD shows `● MIC // ON-DEVICE` and the VOICE button lights up. Audio is processed as it arrives and dropped; it is never recorded or sent.
 
+## Choosing a camera
+
+The rear camera is used unless you pick another: tap **CAMERA** on the boot screen to step through the cameras the browser lists (the first tap may ask for camera permission so it can see their names), ending back at REAR. The choice is remembered on the device. Browsers can give a camera a new id on a later visit, so it is found again by name; if it's unplugged, the rear camera is used and the boot log says so. Use it for a USB camera on a glasses frame: on a phone, check that the browser lists it at all (Apple documents USB cameras for iPad, not iPhone; on Android it varies).
+
 ## Offline and full-screen
 
 After one visit with a connection, the app starts with no signal: a service worker ([`sw.js`](sw.js)) keeps the page, the model (about 14 MB) and ONNX Runtime on the phone. It stores code and the model only, never camera frames. The page itself is always fetched fresh when there is a connection, so updates show up straight away.
@@ -160,6 +164,7 @@ A good routine is to record a drive with the phone's camera app, then on your Ma
 | `?gyro=off` / `?gyro=alpha,-beta` | Gyro reprojection is on by default: between detections, boxes and plate masks move by how far the phone has turned, so they stay on things when you turn your head. `auto` assumes the phone upright or on its side with the camera looking ahead; for another mount, name the rotation rates (and signs) that pan the picture in x and y. |
 | `?voice` | Start with spoken callouts on |
 | `?listen` | Start listening for spoken commands when you tap ENGAGE |
+| `?cam=2` | Use the second camera the browser lists (same as tapping CAMERA on the boot screen) |
 | `?nosw` | Remove the offline copy (service worker and its cache) and load everything from the network |
 
 Combine them with `&`, e.g. `?weather&units=metric`.
@@ -223,7 +228,7 @@ The suite opens the app in headless Chromium with a fake camera. Most tests stub
 
 ## Status
 
-Working, and covered by 28 automated tests (see above). Testing so far has been in headless and desktop Chromium, with fake cameras playing synthetic scenes and a real street photo, at a phone-sized viewport. There, the real YOLO model takes 180–200 ms a pass on single-threaded WebAssembly, and the HUD holds 60 fps because detection runs in a worker. It has not been run on a real iPhone yet, so the 15+ fps target from the brief is unverified. Check the `DET` figure in the CAM line on the phone.
+Working, and covered by 30 automated tests (see above). Testing so far has been in headless and desktop Chromium, with fake cameras playing synthetic scenes and a real street photo, at a phone-sized viewport. There, the real YOLO model takes 180–200 ms a pass on single-threaded WebAssembly, and the HUD holds 60 fps because detection runs in a worker. It has not been run on a real iPhone yet, so the 15+ fps target from the brief is unverified. Check the `DET` figure in the CAM line on the phone.
 
 ## Ideas for next
 

@@ -1,5 +1,5 @@
 import { CONFIG } from './config.js';
-import { startCamera, startClip, drawVideo } from './camera.js';
+import { startCamera, startClip, drawVideo, listCameras } from './camera.js';
 import { loadDetector, isOperator } from './detector.js';
 import { FlagStore, buildExport } from './flags.js';
 import { Frame, analyzeScene, boxColour } from './analyze.js';
@@ -74,7 +74,42 @@ const detectorReady = loadDetector(CONFIG.detector, log)
     log(`DETECTOR OFFLINE // ${String(e.message || e).toUpperCase()}`, 'bad');
   });
 
-$('#engage').addEventListener('click', () => engage(() => startCamera(video)));
+$('#engage').addEventListener('click', () =>
+  engage(async () => {
+    const src = await startCamera(video, camChoice);
+    if (camChoice && !src.fellBack) localStorage.setItem('mu-camera', JSON.stringify(camChoice)); // its id may be new
+    return src;
+  }),
+);
+
+// CAMERA: which camera to use; tap to step through them (e.g. a USB camera on
+// a glasses frame). Remembered on this device. ?cam=N picks the Nth (from 1).
+let camChoice = null; // { id, label } or null for the rear camera
+try {
+  camChoice = JSON.parse(localStorage.getItem('mu-camera') || 'null');
+} catch {}
+const camShort = (l) => l.toUpperCase().replace(/\s*\([0-9a-f]{4}:[0-9a-f]{4}\)/i, '').slice(0, 24);
+const showCam = () => ($('#camera').textContent = `CAMERA // ${camChoice ? camShort(camChoice.label) : 'REAR'}`);
+showCam();
+const camParam = Number(new URLSearchParams(location.search).get('cam'));
+if (camParam >= 1) {
+  listCameras().then((cams) => {
+    const c = cams[camParam - 1];
+    if (c?.id) {
+      camChoice = c;
+      showCam();
+    }
+  });
+}
+$('#camera').addEventListener('click', async () => {
+  const cams = (await listCameras({ unlock: true })).filter((c) => c.id);
+  if (!cams.length) return log('NO CAMERAS LISTED', 'bad');
+  const i = camChoice ? cams.findIndex((c) => c.id === camChoice.id) : -1;
+  camChoice = i + 1 < cams.length ? cams[i + 1] : null; // last one wraps back to REAR
+  localStorage.setItem('mu-camera', JSON.stringify(camChoice));
+  showCam();
+  log(`CAMERA ${camChoice ? `${cams.indexOf(camChoice) + 1} OF ${cams.length} // ${camShort(camChoice.label)}` : '// REAR (AUTO)'}`);
+});
 $('#clip').addEventListener('change', (e) => {
   const f = e.target.files[0];
   if (f) engage(() => startClip(video, f));
@@ -97,7 +132,8 @@ async function engage(open) {
     return;
   }
   engaged = true;
-  log(`FEED LIVE // ${source.label}`, 'ok');
+  if (source.fellBack) log('CHOSEN CAMERA NOT FOUND // USING REAR', 'bad');
+  log(`FEED LIVE // ${source.name ? `${camShort(source.name)} // ` : ''}${source.label}`, 'ok');
   keepAwake();
   await detectorReady;
 

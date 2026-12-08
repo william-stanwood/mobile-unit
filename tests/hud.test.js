@@ -390,3 +390,47 @@ test('camflip undoes a mirrored camera; calibration keys move the HUD and are sa
     await app.close();
   }
 });
+
+test('CAMERA button steps through the cameras, is remembered, and ENGAGE opens the chosen one', async () => {
+  const app = await openApp({ cameras: 2 });
+  try {
+    const { page } = app;
+    assert.equal(await page.textContent('#camera'), 'CAMERA // REAR');
+    await page.click('#camera');
+    await page.waitForFunction(() => document.querySelector('#camera').textContent !== 'CAMERA // REAR');
+    const first = await page.textContent('#camera');
+    await page.click('#camera');
+    await page.waitForFunction((f) => document.querySelector('#camera').textContent !== f, first);
+    const second = await page.textContent('#camera');
+    assert.notEqual(first, second);
+    await page.click('#camera');
+    await page.waitForFunction(() => document.querySelector('#camera').textContent === 'CAMERA // REAR');
+    await page.click('#camera');
+    await page.click('#camera'); // second camera chosen
+    await page.waitForFunction((s) => document.querySelector('#camera').textContent === s, second);
+    const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('mu-camera')));
+    await page.reload();
+    assert.equal(await page.textContent('#camera'), second, 'remembered');
+    await app.engage();
+    // Ids change between visits here (as in Safari), so the camera is found again by name.
+    const track = await page.evaluate(() => document.querySelector('#feed').srcObject.getVideoTracks()[0].label);
+    assert.equal(track, saved.label, 'the chosen camera is the one running');
+    assert.doesNotMatch(await page.textContent('#boot-log'), /NOT FOUND/);
+    assert.match(await page.textContent('#boot-log'), /FEED LIVE \/\/ .+ \/\/ \d+P\d+/);
+    assert.deepEqual(app.errors, []);
+  } finally {
+    await app.close();
+  }
+});
+
+test('a remembered camera that is gone falls back to the rear camera', async () => {
+  const app = await openApp({ init: () => localStorage.setItem('mu-camera', JSON.stringify({ id: 'gone', label: 'USB CAM' })) });
+  try {
+    await app.engage();
+    const logText = await app.page.textContent('#boot-log');
+    assert.match(logText, /CHOSEN CAMERA NOT FOUND \/\/ USING REAR/);
+    assert.match(logText, /FEED LIVE/);
+  } finally {
+    await app.close();
+  }
+});
