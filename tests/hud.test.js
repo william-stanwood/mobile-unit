@@ -222,6 +222,36 @@ test('lens patch (?hud&hudrect=160,160&hudscale=0.6): HUD drawn only inside the 
   }
 });
 
+test('crowded lens patch: cards stay apart and off the centre core, shrinking to a title line when needed', async () => {
+  const dets = [
+    { class: 'person', score: 0.82, box: [0.3, 0.38, 0.06, 0.18] },
+    { class: 'person', score: 0.8, box: [0.42, 0.36, 0.06, 0.18] },
+    { class: 'person', score: 0.79, box: [0.55, 0.4, 0.06, 0.18] },
+    { class: 'car', score: 0.88, box: [0.3, 0.5, 0.35, 0.15] },
+  ];
+  const app = await openApp({ dets, query: 'hud&theme=holo&hudrect=200,200&hudscale=0.7' });
+  try {
+    await app.engage();
+    await app.page.waitForFunction(() => MU.tracker.tracks.filter((t) => t.id != null).length >= 3);
+    await app.page.waitForTimeout(400);
+    const r = await app.page.evaluate(() => ({
+      cards: MU.hud.lastCards.map((c) => ({ x: c.x, y: c.y, w: c.w, h: c.h, rows: c.rows.length })),
+      W: MU.hud.W,
+      H: MU.hud.H,
+    }));
+    assert.ok(r.cards.length >= 3, `${r.cards.length} cards`);
+    const core = { x: r.W / 2 - 75, y: r.H / 2 - 40, w: 115, h: 80 };
+    const meet = (a, b) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+    r.cards.forEach((a, i) => {
+      assert.ok(!meet(a, core), `card ${i} clear of the core`);
+      r.cards.slice(i + 1).forEach((b, j) => assert.ok(!meet(a, b), `cards ${i} and ${i + 1 + j} apart`));
+    });
+    assert.deepEqual(app.errors, []);
+  } finally {
+    await app.close();
+  }
+});
+
 test('finding the lens patch: ?patchgrid labels the screen; ?hudat centres the patch there', async () => {
   const app = await openApp({ dets: [CAR], query: 'hud&patchgrid' });
   try {

@@ -244,7 +244,10 @@ export class Hud {
     const cy = (this.safeTop + this.H - this.safeBottom) / 2;
     for (const hc of st.centre) cards.push({ ...hc, mode: 'leader', ax: cx, ay: cy });
 
-    this.layout(cards);
+    // Keep cards off the centre core and its DET readout (holo look), which
+    // matters most in a small lens patch where everything is close together.
+    const avoid = this.style === 'holo' ? [{ x: cx - 75, y: cy - 40, w: 115, h: 80 }] : [];
+    this.layout(cards, avoid);
     this.lastCards = cards; // for tests
     for (const c of cards) this.card(c, now);
 
@@ -264,7 +267,7 @@ export class Hud {
     if (clip) ctx.restore();
   }
 
-  layout(cards) {
+  layout(cards, avoid = []) {
     const top = this.safeTop + 4;
     const bot = this.H - this.safeBottom - 4;
     for (const c of cards) {
@@ -287,17 +290,28 @@ export class Hud {
     }
     // Place cards top to bottom. A card that overlaps one already placed
     // moves to the nearest free spot above or below it that stays on screen;
-    // if there's none, it keeps its place and overlaps.
+    // if there's none (a small lens patch), it shrinks to its title line and
+    // tries again; failing that it keeps its place and overlaps.
     cards.sort((a, b) => a.y - b.y);
-    const placed = [];
+    const placed = [...avoid];
     const hits = (c, x, y) => placed.some((o) => x < o.x + o.w && o.x < x + c.w && y < o.y + o.h && o.y < y + c.h);
+    const free = (c) => {
+      if (!hits(c, c.x, c.y)) return true;
+      const spots = placed
+        .flatMap((o) => [[c.x, o.y + o.h + 3], [c.x, o.y - c.h - 3], [o.x + o.w + 3, c.y], [o.x - c.w - 3, c.y]])
+        .filter(([x, y]) => x >= 4 && x + c.w <= this.W - 4 && y >= top && y + c.h <= bot && !hits(c, x, y));
+      if (!spots.length) return false;
+      const d = ([x, y]) => Math.hypot(x - c.x, y - c.y);
+      [c.x, c.y] = spots.reduce((a, p) => (d(p) < d(a) ? p : a));
+      return true;
+    };
     for (const c of cards) {
-      if (hits(c, c.x, c.y)) {
-        const spots = placed
-          .flatMap((o) => [[c.x, o.y + o.h + 3], [c.x, o.y - c.h - 3], [o.x + o.w + 3, c.y], [o.x - c.w - 3, c.y]])
-          .filter(([x, y]) => x >= 4 && x + c.w <= this.W - 4 && y >= top && y + c.h <= bot && !hits(c, x, y));
-        const d = ([x, y]) => Math.hypot(x - c.x, y - c.y);
-        if (spots.length) [c.x, c.y] = spots.reduce((a, p) => (d(p) < d(a) ? p : a));
+      if (!free(c) && c.rows.length) {
+        const keep = { rows: c.rows, w: c.w, h: c.h };
+        c.rows = [];
+        c.w = Math.ceil(PAD * 2 + c.title.length * this.cwTitle);
+        c.h = PAD * 2 + TITLE_H;
+        if (!free(c)) Object.assign(c, keep);
       }
       placed.push(c);
     }

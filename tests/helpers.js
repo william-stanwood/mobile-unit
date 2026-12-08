@@ -92,6 +92,8 @@ async function openApp(options = {}) {
       '--enable-unsafe-swiftshader',
       // audio: a WAV file played (looped) as the microphone
       ...(options.audio ? [`--use-file-for-fake-audio-capture=${options.audio}`] : []),
+      // video: a .y4m or .mjpeg file played (looped) as the camera
+      ...(options.video ? [`--use-file-for-fake-video-capture=${options.video}`] : []),
     ],
   });
   const context = await browser.newContext({
