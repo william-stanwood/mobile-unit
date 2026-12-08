@@ -120,13 +120,18 @@ $('#clip').addEventListener('change', (e) => {
 let engaged = false;
 let wakeLock = null;
 
+let started = false; // things to start once, even if the camera fails and ENGAGE is tapped again
+
 async function engage(open) {
   if (engaged) return;
   sensors.requestOrientation(); // first, while we still hold the tap gesture
   if (CONFIG.display.imu === 'serial') startImu();
   voice.say('Mobile unit online', { force: !!voice.on }); // iOS only speaks after a first call from a tap
-  if (CONFIG.voice.listen) startListening();
-  sensors.startGeo();
+  if (!started) {
+    started = true;
+    if (CONFIG.voice.listen) startListening();
+    sensors.startGeo();
+  }
   log('OPENING CAMERA...');
   try {
     source = await open();
@@ -151,22 +156,34 @@ async function engage(open) {
 // Frame IMU over USB serial (?imu=serial): head turns drive the reprojection
 // instead of the phone's gyro. Without it, the phone's gyro carries on.
 let imu = null;
-async function startImu() {
-  imu = new SerialImu(sensors.turn, imuAxes(CONFIG.display.imuAxes));
+async function startImu(port = null) {
+  if (imu) return; // already on, or already opening
+  const dev = new SerialImu(sensors.turn, imuAxes(CONFIG.display.imuAxes));
+  imu = dev;
   try {
-    await imu.open();
-    sensors.external = true;
-    log('HEAD IMU // ONLINE', 'ok');
-    const off = setInterval(() => {
-      if (imu.on) return;
-      clearInterval(off);
-      sensors.external = false;
-      toast('HEAD IMU LOST // PHONE GYRO');
-    }, 1000);
+    await dev.open(port);
   } catch (e) {
     imu = null;
     log(`HEAD IMU // ${String(e.message || e.name).toUpperCase()} // PHONE GYRO`, 'bad');
+    return;
   }
+  sensors.external = true;
+  log('HEAD IMU // ONLINE', 'ok');
+  if (port) toast('HEAD IMU BACK');
+  const off = setInterval(() => {
+    if (dev.on) return;
+    clearInterval(off);
+    if (imu === dev) imu = null;
+    sensors.external = false;
+    toast('HEAD IMU LOST // PHONE GYRO');
+    // Plugged back in (a loose cable on the frame): pick it up again. No tap
+    // needed for a port the browser has already granted.
+    navigator.serial?.addEventListener?.(
+      'connect',
+      (e) => startImu(e.target && e.target !== navigator.serial ? e.target : dev.port),
+      { once: true },
+    );
+  }, 1000);
 }
 
 // Double-tap the feed to cycle the scene mode when the heuristics guess wrong.
@@ -290,8 +307,10 @@ $('#stage').addEventListener('pointermove', (e) => {
       // The picture follows the finger on the phone's own screen, mirrored or not.
       const sx = CONFIG.display.flip.includes('x') ? -1 : 1;
       const sy = CONFIG.display.flip.includes('y') ? -1 : 1;
-      c.dx += (sx * dxPx) / innerWidth;
-      c.dy += (sy * dyPx) / innerHeight;
+      // dx, dy are fractions of the area the HUD draws in (the lens patch
+      // with ?hudrect), so divide by that, not by the whole screen.
+      c.dx += (sx * dxPx) / hud.R.w;
+      c.dy += (sy * dyPx) / hud.R.h;
     } else if (touch.pts.size === 2) {
       const [a, b] = [...touch.pts.entries()].map(([id, q]) => (id === e.pointerId ? { x: e.clientX, y: e.clientY } : q));
       const [a0, b0] = [...touch.pts.values()];

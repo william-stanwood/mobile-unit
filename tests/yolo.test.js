@@ -336,6 +336,61 @@ test('frame IMU over Web Serial (?imu=serial) drives head turns; the phone gyro 
   }
 });
 
+test('frame IMU unplugged: phone gyro takes over; plugged back in: picked up again without a tap', async () => {
+  const init = () => {
+    const enc = new TextEncoder();
+    const batch = (t0) => {
+      let text = '';
+      for (let i = 0; i < 10; i++) text += `G ${t0 + i * 16} 0 0 30\n`;
+      return enc.encode(text);
+    };
+    let opens = 0;
+    const port = {
+      open: async () => {
+        opens++;
+      },
+      close: async () => {},
+      // A real port gives a fresh stream each time it's opened.
+      get readable() {
+        const n = opens;
+        return new ReadableStream({
+          start(ctrl) {
+            window[`MU_IMU_${n}`] = (unplug) => {
+              ctrl.enqueue(batch(n === 1 ? 1000 : 5));
+              if (unplug) ctrl.error(new DOMException('device lost', 'NetworkError'));
+            };
+          },
+        });
+      },
+    };
+    const serial = new EventTarget();
+    serial.getPorts = async () => [port];
+    serial.requestPort = async () => port;
+    Object.defineProperty(navigator, 'serial', { value: serial, configurable: true });
+  };
+  const app = await openApp({ yolo: 'stub', query: 'imu=serial', init });
+  try {
+    await app.engage();
+    await app.page.waitForFunction(() => document.querySelector('#boot-log').textContent.includes('HEAD IMU // ONLINE'));
+    await app.page.evaluate(() => MU_IMU_1(true));
+    await app.page.waitForFunction(() => document.querySelector('#toast')?.textContent.includes('HEAD IMU LOST'), null, { timeout: 3000 });
+    const lost = await app.page.evaluate(() => ({ external: MU.sensors.external, imu: MU.imu }));
+    assert.equal(lost.external, false, 'phone gyro back in charge');
+    assert.equal(lost.imu, null);
+    await app.page.evaluate(() => navigator.serial.dispatchEvent(new Event('connect')));
+    await app.page.waitForFunction(() => MU.imu?.on && MU.sensors.external);
+    const x0 = await app.page.evaluate(() => MU.sensors.turn.x);
+    await app.page.evaluate(() => MU_IMU_2(false));
+    await app.page.waitForFunction(() => MU.imu.lines === 10);
+    const dx = (await app.page.evaluate(() => MU.sensors.turn.x)) - x0;
+    // 9 intervals of 16 ms at 30 deg/s; the restarted clock (5 ms) isn't mixed with the old one.
+    assert.ok(Math.abs(dx - 4.32) < 0.01, `x ${dx}`);
+    assert.deepEqual(app.errors, []);
+  } finally {
+    await app.close();
+  }
+});
+
 test('?imu=serial without Web Serial: says so and keeps the phone gyro', async () => {
   const app = await openApp({ yolo: 'stub', query: 'imu=serial', init: () => Object.defineProperty(navigator, 'serial', { value: undefined, configurable: true }) });
   try {

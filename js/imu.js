@@ -46,17 +46,21 @@ export class SerialImu {
   }
 
   // Call from the ENGAGE tap: the first time, the browser asks which port.
-  async open() {
+  // port: a port already granted (e.g. one that was just plugged back in).
+  async open(port = null) {
     if (!navigator.serial) throw new Error('NO WEB SERIAL IN THIS BROWSER');
-    const known = await navigator.serial.getPorts();
+    const known = port ? [port] : await navigator.serial.getPorts();
     this.port = known[0] || (await navigator.serial.requestPort());
     await this.port.open({ baudRate: 115200 });
     this.on = true;
-    this.read(); // runs until close()
+    this.lastT = null; // a replugged board restarts its clock
+    this.read(); // runs until close() or the board is unplugged
   }
 
   async read() {
-    const reader = this.port.readable.pipeThrough(new TextDecoderStream()).getReader();
+    const decoder = new TextDecoderStream();
+    this.piped = this.port.readable.pipeTo(decoder.writable).catch(() => {});
+    const reader = decoder.readable.getReader();
     this.reader = reader;
     let buf = '';
     try {
@@ -97,6 +101,7 @@ export class SerialImu {
     this.on = false;
     try {
       await this.reader?.cancel();
+      await this.piped; // the port stays locked until the pipe has finished
       await this.port?.close();
     } catch {}
   }
