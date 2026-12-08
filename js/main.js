@@ -179,29 +179,68 @@ function sayCam(on) {
 }
 
 function watchCamera(open) {
+  reopenCamera = open;
   const track = video.srcObject?.getVideoTracks?.()[0];
   if (!track) return; // a test clip
-  track.addEventListener('ended', async () => {
-    camDown = true;
-    tracker.tracks = []; // nothing seen any more; don't keep stale boxes
+  track.addEventListener('ended', () => {
+    if (camDown) return; // already being reopened (a stall)
     log('CAMERA LOST // RETRYING', 'bad');
     toast('CAMERA OFF');
     sayCam(false);
-    for (;;) {
-      await sleep(CAM_RETRY_MS);
-      try {
-        source = await open();
-        break;
-      } catch {
-        // still off
-      }
-    }
-    camDown = false;
-    log(`CAMERA BACK // ${source.label}`, 'ok');
-    toast('CAMERA ON');
-    sayCam(true);
-    watchCamera(open);
+    recoverCamera(open, CAM_RETRY_MS);
   }, { once: true });
+}
+
+// Detection pauses (nothing seen, no stale boxes) and the camera is opened
+// again every few seconds until it answers.
+async function recoverCamera(open, wait) {
+  camDown = true;
+  tracker.tracks = [];
+  for (;;) {
+    await sleep(wait);
+    wait = CAM_RETRY_MS;
+    try {
+      source = await open();
+      break;
+    } catch {
+      // still off
+    }
+  }
+  camDown = false;
+  lastFrameAt = performance.now();
+  log(`CAMERA BACK // ${source.label}`, 'ok');
+  toast('CAMERA ON');
+  sayCam(true);
+  watchCamera(open);
+}
+
+// A camera can stop sending frames without its track ending (a USB hiccup,
+// a driver stuck). Detection would then keep finding the same car in the
+// last frame, and with no screen nothing would show it. Frames are counted
+// as the video presents them; after 3 s without one the camera is let go
+// and opened again, and that's spoken.
+const STALL_MS = 3000;
+let lastFrameAt = 0;
+let reopenCamera = null;
+function countFrames() {
+  if (!video.requestVideoFrameCallback) return; // older Safari: not watched
+  const tick = () => {
+    lastFrameAt = performance.now();
+    video.requestVideoFrameCallback(tick);
+  };
+  video.requestVideoFrameCallback(tick);
+}
+function stallCheck(now) {
+  if (camDown || document.hidden || !lastFrameAt || !reopenCamera) return;
+  if (now - lastFrameAt < STALL_MS) return;
+  const stream = video.srcObject;
+  if (!stream?.getVideoTracks?.().length) return; // a test clip
+  log('CAMERA STALLED // REOPENING', 'bad');
+  toast('CAMERA STALLED');
+  if (voice.on) voice.say('Camera stalled', { force: true });
+  camDown = true;
+  for (const t of stream.getTracks()) t.stop(); // let the device go before asking for it again
+  recoverCamera(reopenCamera, 0);
 }
 
 let opening = false; // an open is in flight (a tap during an autostart retry waits its turn)
@@ -240,6 +279,7 @@ async function engage(open) {
   camFaulted = false;
   engaged = true;
   watchCamera(open);
+  countFrames();
   if (source.fellBack) log('CHOSEN CAMERA NOT FOUND // USING REAR', 'bad');
   log(`FEED LIVE // ${source.name ? `${camShort(source.name)} // ` : ''}${source.label}`, 'ok');
   keepAwake();
@@ -1023,6 +1063,7 @@ function slowTick() {
   const now = performance.now();
   const dt = (now - lastSlow) / 1000;
   lastSlow = now;
+  stallCheck(now);
 
   // Sun
   if (sensors.geo) {

@@ -190,6 +190,43 @@ function killSwitch() {
   md.getUserMedia = (c) => (window.CAM_OFF ? Promise.reject(new DOMException('Could not start video source', 'NotReadableError')) : real(c));
 }
 
+test('?rig=ear: a camera that stops sending frames (track still live) is spoken, dropped and reopened; no phantom car meanwhile', async () => {
+  const count = () => {
+    window.OPENS = 0;
+    const md = navigator.mediaDevices;
+    const real = md.getUserMedia.bind(md);
+    md.getUserMedia = (c) => { if (c.video) OPENS++; return real(c); };
+  };
+  const app = await openApp({ dets: [CAR], query: 'rig=ear', init: [stubSpeech.toString(), `(${count})()`, 'stubSpeech()'].join(';') });
+  try {
+    await app.page.waitForFunction(() => SPOKEN.some((u) => u.text === 'car, left'), null, { timeout: 60000 });
+    const opens = await app.page.evaluate(() => OPENS);
+    // Frozen: no new frames, but the track still says live and the last
+    // picture (with its car) stays in the video element.
+    const t0 = await app.page.evaluate(() => {
+      const v = document.querySelector('#feed');
+      v.pause();
+      return { at: performance.now(), live: v.srcObject.getVideoTracks()[0].readyState };
+    });
+    assert.equal(t0.live, 'live');
+    await app.page.waitForFunction(() => SPOKEN.some((u) => u.text === 'Camera stalled'), null, { timeout: 10000 });
+    const stalled = await app.page.evaluate(() => ({ at: performance.now(), tracks: MU.tracker.tracks.length, log: document.querySelector('#boot-log').textContent }));
+    assert.ok(stalled.at - t0.at >= 3000, `waited ${Math.round(stalled.at - t0.at)} ms`);
+    assert.match(stalled.log, /CAMERA STALLED \/\/ REOPENING/);
+    assert.equal(stalled.tracks, 0, 'the frozen car is dropped');
+    await app.page.waitForFunction(() => SPOKEN.some((u) => u.text === 'Camera on'), null, { timeout: 10000 });
+    const after = await app.page.evaluate(() => ({ opens: OPENS, paused: document.querySelector('#feed').paused }));
+    assert.equal(after.opens, opens + 1, 'opened once more');
+    assert.equal(after.paused, false, 'frames again');
+    await app.page.waitForFunction(() => MU.tracker.tracks.length > 0, null, { timeout: 10000 });
+    await app.page.waitForTimeout(4000);
+    assert.equal(await app.page.evaluate(() => SPOKEN.filter((u) => u.text === 'Camera stalled').length), 1, 'a running camera is left alone');
+    assert.deepEqual(app.errors, []);
+  } finally {
+    await app.close();
+  }
+});
+
 test('?rig=ear: camera off at start, then on, then pulled and back: each is spoken, nothing seen while it is off', async () => {
   const app = await openApp({ dets: [CAR], query: 'rig=ear', init: [stubSpeech.toString(), killSwitch.toString(), 'stubSpeech(); killSwitch()'].join(';') });
   try {
