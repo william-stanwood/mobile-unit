@@ -56,6 +56,23 @@ test('voice: parser and callouts', async () => {
   assert.equal(callout({ kind: 'bio', short: 'TREE', box: [0, 0, 1, 1] }), null);
 });
 
+test('voice: time, battery and heading answers', async () => {
+  const { parseCommand, timeLine, batteryLine, headingLine } = await import('../js/voice.js');
+  assert.equal(parseCommand('what time is it'), null, 'four words need "unit" first');
+  assert.equal(parseCommand('unit, what time is it'), 'time');
+  assert.equal(parseCommand('time'), 'time');
+  assert.equal(parseCommand('unit, battery level'), 'battery');
+  assert.equal(parseCommand('which way'), 'heading');
+  assert.equal(parseCommand('speak'), 'unmute', 'speak is still unmute, not speed');
+  assert.match(timeLine(new Date(2026, 11, 8, 7, 42)), /^It's 7:42\sAM$/);
+  assert.equal(batteryLine({ level: 0.734, charging: true }), 'Battery 73 percent, charging');
+  assert.equal(batteryLine(null), 'Battery level not available');
+  assert.equal(headingLine(44, 10.3), 'Heading northeast, 23 miles per hour');
+  assert.equal(headingLine(350, 10.3, true), 'Heading north, 37 kilometers per hour');
+  assert.equal(headingLine(-90, 0.2), 'Heading west, stationary');
+  assert.equal(headingLine(null, null), 'Heading unknown');
+});
+
 test('voice: status report gives counts, then the nearest thing with its bearing', async () => {
   const { report } = await import('../js/voice.js');
   assert.equal(report([], 0, 65), 'All clear');
@@ -84,6 +101,13 @@ test('voice: callouts speak only with an on-device voice; spoken commands flag a
     await app.page.waitForFunction(() => document.querySelector('#export').textContent === 'EXPORT 01');
     await app.page.evaluate(() => RECS[0].say('status'));
     await app.page.waitForFunction(() => SPOKEN.some((u) => /^1 vehicle(, 1 plate masked)?\. Nearest: car, \d+ degrees left/.test(u.text)));
+    // Quick answers.
+    await app.page.evaluate(() => RECS[0].say('what time'));
+    await app.page.waitForFunction(() => SPOKEN.some((u) => /^It's \d{1,2}:\d\d/.test(u.text)));
+    await app.page.evaluate(() => RECS[0].say('battery'));
+    await app.page.waitForFunction(() => SPOKEN.some((u) => /^Battery (\d+ percent|level not available)/.test(u.text)));
+    await app.page.evaluate(() => RECS[0].say('which way'));
+    await app.page.waitForFunction(() => SPOKEN.some((u) => /^Heading /.test(u.text)));
     // "mute" turns callouts off and is remembered.
     await app.page.evaluate(() => RECS[0].say('mute'));
     assert.equal(await app.page.evaluate(() => [MU.voice.on, localStorage.getItem('mu-voice')].join()), 'false,0');

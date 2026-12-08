@@ -90,7 +90,35 @@ const COMMANDS = [
   ['theme', /\b(theme|style)\b/],
   ['calibrate', /\bcalibrat/],
   ['stop', /\bstop listening\b/],
+  // Quick answers, spoken. Only with the browser's on-device recognition:
+  // the trained spotter knows just flag, status, mute and speak.
+  ['time', /\b(time|clock)\b/],
+  ['battery', /\bbattery\b/],
+  ['heading', /\b(heading|compass|which way|direction|how fast|speed)\b/],
 ];
+// "It's 7:42 AM"
+export function timeLine(d = new Date()) {
+  return `It's ${d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`;
+}
+
+// b: a BatteryManager (navigator.getBattery()), or null where there is none.
+export function batteryLine(b) {
+  if (!b) return 'Battery level not available';
+  return `Battery ${Math.round(b.level * 100)} percent${b.charging ? ', charging' : ''}`;
+}
+
+const POINTS = ['north', 'northeast', 'east', 'southeast', 'south', 'southwest', 'west', 'northwest'];
+// "Heading northeast, 23 miles per hour". heading in degrees (0 = north),
+// speed in m/s; either may be null.
+export function headingLine(heading, speed, metric = false) {
+  const parts = [heading == null ? 'Heading unknown' : `Heading ${POINTS[Math.round((((heading % 360) + 360) % 360) / 45) % 8]}`];
+  if (speed != null) {
+    const v = Math.round(speed * (metric ? 3.6 : 2.237));
+    parts.push(v < 1 ? 'stationary' : `${v} ${metric ? 'kilometers' : 'miles'} per hour`);
+  }
+  return parts.join(', ');
+}
+
 export function parseCommand(text) {
   const t = text.toLowerCase().replace(/[^a-z ]/g, ' ').trim().replace(/\s+/g, ' ');
   const words = t.split(' ').filter(Boolean);
