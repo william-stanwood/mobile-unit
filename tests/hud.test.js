@@ -491,6 +491,33 @@ test('?panel: bearing strip and a list instead of boxes, nearest first, plates s
   }
 });
 
+test('?rig=pi: glasses, list, big text and auto rate in one flag; starts without a tap', async () => {
+  const app = await openApp({ dets: [CAR], query: 'rig=pi&hudscale=2.4', viewport: { width: 960, height: 540 } });
+  try {
+    // No click: ?autostart (part of the preset) opens the camera by itself.
+    await app.page.waitForSelector('body.live', { timeout: 60000 });
+    const r = await app.page.evaluate(() => ({
+      glasses: document.body.classList.contains('glasses'),
+      panel: MU.hud.panel,
+      scale: MU.hud.scale,
+      governor: !!MU.governor,
+      log: document.querySelector('#boot-log').textContent,
+    }));
+    assert.equal(r.glasses, true);
+    assert.equal(r.panel, true);
+    assert.equal(r.scale, 2.4, 'a value in the URL beats the preset');
+    assert.equal(r.governor, true, 'detfps=auto');
+    assert.match(r.log, /RIG \/\/ PI/);
+    assert.match(r.log, /AUTOSTART/);
+    // No IMU port granted here: it says so and carries on.
+    assert.match(r.log, /HEAD IMU \/\/ .* \/\/ PHONE GYRO/);
+    await app.page.waitForFunction(() => MU.hud.lastPanel?.rows.some((x) => /VEH \d{3}/.test(x.text)));
+    assert.deepEqual(app.errors, []);
+  } finally {
+    await app.close();
+  }
+});
+
 test('SELF-TEST lists what this browser can do, then ENGAGE still counts the gyro once', async () => {
   // Headless Chromium's SpeechRecognition.available() crashes the page; the
   // voice tests stub it, here it's simply absent.

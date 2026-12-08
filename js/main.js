@@ -77,13 +77,19 @@ const detectorReady = loadDetector(CONFIG.detector, log)
     log(`DETECTOR OFFLINE // ${String(e.message || e).toUpperCase()}`, 'bad');
   });
 
-$('#engage').addEventListener('click', () =>
-  engage(async () => {
-    const src = await startCamera(video, camChoice);
-    if (camChoice && !src.fellBack) localStorage.setItem('mu-camera', JSON.stringify(camChoice)); // its id may be new
-    return src;
-  }),
-);
+const openCamera = async () => {
+  const src = await startCamera(video, camChoice);
+  if (camChoice && !src.fellBack) localStorage.setItem('mu-camera', JSON.stringify(camChoice)); // its id may be new
+  return src;
+};
+$('#engage').addEventListener('click', () => engage(openCamera));
+if (CONFIG.rig) log(`RIG // ${CONFIG.rig.toUpperCase()}`);
+// ?autostart (set by ?rig=pi): no tap needed. If the browser won't open the
+// camera without one, CAMERA FAULT shows and ENGAGE still works.
+if (CONFIG.autostart) {
+  log('AUTOSTART // OPENING CAMERA');
+  queueMicrotask(() => engage(openCamera));
+}
 
 // CAMERA: which camera to use; tap to step through them (e.g. a USB camera on
 // a glasses frame). Remembered on this device. ?cam=N picks the Nth (from 1).

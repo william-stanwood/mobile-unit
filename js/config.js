@@ -1,8 +1,22 @@
 // Everything you might want to tweak lives here.
 const params = new URLSearchParams(location.search);
 
+// ?rig=pi: the Phase 2 glasses (a Raspberry Pi 5 in Chromium kiosk mode
+// driving a 1080p micro-OLED) in one flag. It only fills in what the URL
+// doesn't set: ?rig=pi&hudscale=2.4 still wins. hudscale 2: at the default
+// 1.35 the text is under 14 arcminutes tall through a birdbath optic.
+const RIGS = {
+  pi: { hud: '', panel: '', hudscale: '2', detfps: 'auto', imu: 'serial', autostart: '' },
+};
+for (const [k, v] of Object.entries(RIGS[params.get('rig')] || {})) if (!params.has(k)) params.set(k, v);
+
 export const CONFIG = {
   unitId: '2893',
+  rig: RIGS[params.get('rig')] ? params.get('rig') : null,
+  // ?autostart: open the camera on load, without a tap on ENGAGE. For a
+  // kiosk with no touchscreen whose browser grants the camera by policy; a
+  // phone browser will usually refuse, and the button stays.
+  autostart: params.has('autostart'),
 
   // Which detector runs. 'yolo' (default): YOLOv8n trained on Open Images V7,
   // 601 classes, including hands, trees and number plates. 'coco': the older,
