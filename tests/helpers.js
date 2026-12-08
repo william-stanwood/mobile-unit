@@ -229,9 +229,9 @@ const hasNativePy = (() => {
   }
 })();
 
-async function startNative() {
+async function startNative(extra = []) {
   const { spawn } = require('node:child_process');
-  const proc = spawn('python3', [path.join(ROOT, 'tools', 'native_detect.py'), '--port', '0'], { stdio: ['ignore', 'pipe', 'inherit'] });
+  const proc = spawn('python3', [path.join(ROOT, 'tools', 'native_detect.py'), '--port', '0', ...extra], { stdio: ['ignore', 'pipe', 'inherit'] });
   const port = await new Promise((resolve, reject) => {
     proc.stdout.on('data', (b) => {
       const m = String(b).match(/127\.0\.0\.1:(\d+)/);

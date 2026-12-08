@@ -36,7 +36,7 @@ ROOT = Path(__file__).resolve().parent.parent
 SIZES = (320, 416)  # the two exported models in models/
 
 
-def make_handler(threads):
+def make_handler(threads, stall_timeout=5.0):
     sessions = {}
 
     def session(size):
@@ -48,6 +48,10 @@ def make_handler(threads):
         return sessions[size]
 
     class Handler(BaseHTTPRequestHandler):
+        # One request at a time, so an upload that stalls mid-body must not
+        # hold up every later frame: give up on it after this many seconds.
+        timeout = stall_timeout
+
         def send(self, code, body, ctype="application/json", extra=None):
             self.send_response(code)
             self.send_header("content-type", ctype)
@@ -76,15 +80,24 @@ def make_handler(threads):
                 rows = int(q.get("rows", [str(size)])[0])
             except ValueError:
                 size = 0
-            n = int(self.headers.get("content-length") or 0)
+            try:
+                n = int(self.headers.get("content-length") or 0)
+            except ValueError:
+                n = -1
             if size not in SIZES or not (0 <= top and 0 < rows and top + rows <= size) or n != 3 * rows * size:
-                self.rfile.read(n)
-                return self.send(400, b'{"error": "expected 3 x rows x size bytes, size 320 or 416"}')
+                # Refuse without reading the body (it could be any size) and
+                # close the connection, since its unread bytes are still in it.
+                self.close_connection = True
+                return self.send(400, b'{"error": "expected 3 x rows x size bytes, size 320 or 416"}', extra={"connection": "close"})
+            body = self.rfile.read(n)
+            if len(body) != n:
+                self.close_connection = True
+                return
             # Planar RGB bytes of the picture's rows only; the grey letterbox
             # bars above and below (114, as the page draws them) are put back
             # here. Scaled to 0..1, the layout the model wants.
             img = np.full((3, size, size), 114, dtype=np.uint8)
-            img[:, top:top + rows, :] = np.frombuffer(self.rfile.read(n), dtype=np.uint8).reshape(3, rows, size)
+            img[:, top:top + rows, :] = np.frombuffer(body, dtype=np.uint8).reshape(3, rows, size)
             x = img[None].astype(np.float32) / 255
             s = session(size)
             out = s.run(None, {s.get_inputs()[0].name: x})[0][0]  # (4 + classes, anchors)
@@ -106,8 +119,9 @@ def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     p.add_argument("--port", type=int, default=8081)
     p.add_argument("--threads", type=int, default=min(4, os.cpu_count() or 1))
+    p.add_argument("--timeout", type=float, default=5.0, help="seconds to wait for a stalled upload")
     a = p.parse_args(argv)
-    server = HTTPServer(("127.0.0.1", a.port), make_handler(a.threads))
+    server = HTTPServer(("127.0.0.1", a.port), make_handler(a.threads, a.timeout))
     print(f"Native detector on 127.0.0.1:{server.server_address[1]} ({a.threads} threads)", flush=True)
     try:
         server.serve_forever()

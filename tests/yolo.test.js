@@ -458,3 +458,36 @@ test('?imu=serial without Web Serial: says so and keeps the phone gyro', async (
     await app.close();
   }
 });
+
+test('native helper: refuses bad requests without reading them; a stalled upload does not block the next frame', { skip: !hasNativePy && 'needs python3 with numpy + onnxruntime' }, async () => {
+  const net = require('node:net');
+  const native = await startNative(['--timeout', '1']);
+  const raw = (text, waitMs = 5000) =>
+    new Promise((resolve) => {
+      const sock = net.connect(native.port, '127.0.0.1', () => sock.write(text));
+      let got = '';
+      sock.on('data', (b) => (got += b));
+      const done = () => resolve(got);
+      sock.on('close', done);
+      setTimeout(() => (sock.destroy(), done()), waitMs);
+    });
+  try {
+    // Claims 10 GB: answered 400 at once (nothing read, connection closed).
+    const t0 = Date.now();
+    const big = await raw('POST /detect?size=416&min=0.3&top=0&rows=416 HTTP/1.1\r\nhost: x\r\ncontent-length: 10000000000\r\n\r\nabc');
+    assert.match(big, /^HTTP\/1\.[01] 400/);
+    assert.ok(Date.now() - t0 < 2000, `took ${Date.now() - t0} ms`);
+    // Promises a whole frame, sends 10 bytes, then stalls.
+    const stalled = raw(`POST /detect?size=320&min=0.3&top=0&rows=320 HTTP/1.1\r\nhost: x\r\ncontent-length: ${3 * 320 * 320}\r\n\r\n0123456789`, 4000);
+    await new Promise((r) => setTimeout(r, 200));
+    // A real frame right behind it is still answered (after the 1 s timeout).
+    const t1 = Date.now();
+    const res = await fetch(`http://127.0.0.1:${native.port}/detect?size=320&min=0.3&top=0&rows=320`, { method: 'POST', body: new Uint8Array(3 * 320 * 320) });
+    assert.equal(res.status, 200);
+    assert.match(res.headers.get('x-dims'), /^1,605,\d+$/);
+    assert.ok(Date.now() - t1 < 3500, `waited ${Date.now() - t1} ms behind the stalled upload`);
+    await stalled;
+  } finally {
+    native.stop();
+  }
+});
