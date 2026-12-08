@@ -106,10 +106,16 @@ export const CONFIG = {
     panel: params.has('panel'),
     // A periscope mirror in front of the camera flips its image. ?camflip=x,
     // y or xy undoes that before detection, in saved frames and on screen.
+    // ?frame=NAME: each headset you use (reflector, display glasses, custom
+    // frame) keeps its own saved calibration under that name.
+    frame: /^[a-z0-9-]{1,24}$/i.test(params.get('frame') || '') ? params.get('frame').toLowerCase() : '',
     // Starting calibration for glasses mode: ?calib=zoom,dx,dy (e.g. 0.8,0,-0.05).
-    // Otherwise the last one you set with the C key on this device.
+    // Otherwise the last one you set with the C key on this device (for this
+    // ?frame=, if one is named).
     calib: (() => {
-      const v = (params.get('calib') || localStorage.getItem('mu-calib') || '').split(',').map(Number);
+      const f = params.get('frame') || '';
+      const key = /^[a-z0-9-]{1,24}$/i.test(f) ? `mu-calib:${f.toLowerCase()}` : 'mu-calib';
+      const v = (params.get('calib') || localStorage.getItem(key) || '').split(',').map(Number);
       return v.length === 3 && v.every(Number.isFinite) ? { zoom: v[0], dx: v[1], dy: v[2] } : { zoom: 1, dx: 0, dy: 0 };
     })(),
     camflip: ['x', 'y', 'xy'].includes(params.get('camflip')) ? params.get('camflip') : '',

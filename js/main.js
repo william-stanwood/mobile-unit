@@ -303,8 +303,9 @@ function endCalib() {
   const c = hud.calib;
   hud.calibrating = false;
   document.body.classList.remove('calibrating');
-  localStorage.setItem('mu-calib', [c.zoom, c.dx, c.dy].map((v) => v.toFixed(3)).join(','));
-  toast('CALIBRATION SAVED');
+  const f = CONFIG.display.frame;
+  localStorage.setItem(f ? `mu-calib:${f}` : 'mu-calib', [c.zoom, c.dx, c.dy].map((v) => v.toFixed(3)).join(','));
+  toast(f ? `CALIBRATION SAVED // ${f.toUpperCase()}` : 'CALIBRATION SAVED');
 }
 
 // Touch calibration, for a phone with no keyboard (display glasses mirror its

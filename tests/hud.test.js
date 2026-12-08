@@ -445,6 +445,30 @@ test('camflip undoes a mirrored camera; calibration keys move the HUD and are sa
   }
 });
 
+test('?frame=NAME: each headset keeps its own calibration', async () => {
+  const init = () => {
+    if (!sessionStorage.getItem('seeded')) {
+      sessionStorage.setItem('seeded', '1');
+      localStorage.setItem('mu-calib', '0.500,0.000,0.000');
+      localStorage.setItem('mu-calib:p2', '0.800,0.100,0.000');
+    }
+  };
+  const app = await openApp({ dets: [CAR], query: 'hud&frame=P2', init });
+  try {
+    // The named frame's calibration is used, not the unnamed one.
+    assert.deepEqual(await app.page.evaluate(() => MU.hud.calib), { zoom: 0.8, dx: 0.1, dy: 0 });
+    await app.engage();
+    await app.page.keyboard.press('c');
+    await app.page.keyboard.press('ArrowLeft');
+    await app.page.keyboard.press('c');
+    const r = await app.page.evaluate(() => [localStorage.getItem('mu-calib:p2'), localStorage.getItem('mu-calib'), document.body.textContent.includes('CALIBRATION SAVED // P2')]);
+    assert.deepEqual(r, ['0.800,0.090,0.000', '0.500,0.000,0.000', true], 'saved under the frame name only');
+    assert.deepEqual(app.errors, []);
+  } finally {
+    await app.close();
+  }
+});
+
 test('CAMERA button steps through the cameras, is remembered, and ENGAGE opens the chosen one', async () => {
   const app = await openApp({ cameras: 2 });
   try {
