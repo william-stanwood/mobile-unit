@@ -81,6 +81,17 @@ export const CONFIG = {
       return v.length === 3 && v.every(Number.isFinite) ? { zoom: v[0], dx: v[1], dy: v[2] } : { zoom: 1, dx: 0, dy: 0 };
     })(),
     camflip: ['x', 'y', 'xy'].includes(params.get('camflip')) ? params.get('camflip') : '',
+    // Gyro reprojection: between detections, boxes and plate masks are moved
+    // by how far the view has turned, so they stay on things as your head
+    // moves. 'auto' suits a phone upright or on its side with the camera
+    // looking ahead. For another mount, ?gyro=alpha,-beta names the rotation
+    // rates (and signs) that pan the picture in x and y. ?gyro=off turns it off.
+    gyro: (() => {
+      const g = params.get('gyro');
+      if (g === 'off') return null;
+      const m = (g || '').split(',').map((v) => v.trim().match(/^([+-]?)(alpha|beta|gamma)$/));
+      return m.length === 2 && m.every(Boolean) ? m.map((x) => [x[2], x[1] === '-' ? -1 : 1]) : 'auto';
+    })(),
     // 'holo': cyan holographic look (default). 'unit': the original red/black
     // surveillance look. ?theme=unit or ?theme=holo, or the STYLE button on the
     // boot screen (remembered on this device).

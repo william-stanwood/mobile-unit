@@ -183,8 +183,10 @@ export class Hud {
 
     for (const t of st.tracks) {
       for (let i = 0; i < 4; i++) t.disp[i] += (t.box[i] - t.disp[i]) * k;
-      const [x0, y0] = map(t.disp[0], t.disp[1]);
-      const [x1, y1] = map(t.disp[0] + t.disp[2], t.disp[1] + t.disp[3]);
+      const [rx, ry] = st.reproject ? st.reproject(t.rot) : [0, 0];
+      const [x0, y0] = map(t.disp[0] + rx, t.disp[1] + ry);
+      const [x1, y1] = map(t.disp[0] + rx + t.disp[2], t.disp[1] + ry + t.disp[3]);
+      t.screen = [x0, y0, x1, y1];
       const grace = Math.max(250, (st.interval || 66) * 1.5);
       const alpha = clamp(1 - (now - t.seen - grace) / 600, 0, 1);
       if (alpha <= 0) continue;
@@ -204,9 +206,12 @@ export class Hud {
     // Plate masks: solid, drawn under the cards, never anything inside them.
     for (const p of st.plates || []) {
       for (let i = 0; i < 4; i++) p.disp[i] += (p.box[i] - p.disp[i]) * k;
+      // Masks follow head turns too, so a plate can't slide out from under one.
+      const [rx, ry] = st.reproject ? st.reproject(p.rot) : [0, 0];
       const [bx, by, bw, bh] = padBox(p.disp);
-      const [x0, y0] = map(bx, by);
-      const [x1, y1] = map(bx + bw, by + bh);
+      const [x0, y0] = map(bx + rx, by + ry);
+      const [x1, y1] = map(bx + rx + bw, by + ry + bh);
+      p.screen = [x0, y0, x1, y1];
       ctx.globalAlpha = 1;
       ctx.fillStyle = '#000';
       ctx.fillRect(x0, y0, x1 - x0, y1 - y0);

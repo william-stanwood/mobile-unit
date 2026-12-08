@@ -10,6 +10,11 @@ export class Sensors {
     this.beta = null; // front-back tilt, 90 = phone upright
     this.wx = null;
     this.wxAt = 0;
+    // How far the view has turned since start, in degrees along the screen's
+    // axes, from the gyro: turn.x grows as the camera turns left (the world
+    // slides right on screen), turn.y as it tilts up (the world slides down).
+    this.turn = { x: 0, y: 0 };
+    this.gyroMap = cfg.display.gyro; // 'auto', null (off), or [[rate, sign], [rate, sign]]
     this.last = null;
   }
 
@@ -19,21 +24,42 @@ export class Sensors {
     const attach = () => {
       addEventListener('deviceorientation', (e) => this.onOrientation(e, false), true);
       addEventListener('deviceorientationabsolute', (e) => this.onOrientation(e, true), true);
+      addEventListener('devicemotion', (e) => this.onMotion(e), true);
     };
-    const D = window.DeviceOrientationEvent;
-    if (D && typeof D.requestPermission === 'function') {
-      return D.requestPermission()
-        .then((state) => state === 'granted' && attach())
-        .catch(() => {});
-    }
+    // Listen regardless: without access the events just don't arrive. (Chrome
+    // now has requestPermission too, and doesn't always answer 'granted'.)
     attach();
-    return Promise.resolve();
+    // Ask in the same tap; iOS shows one prompt for both.
+    const ask = (E) => (typeof E?.requestPermission === 'function' ? E.requestPermission().catch(() => {}) : null);
+    return Promise.all([ask(window.DeviceOrientationEvent), ask(window.DeviceMotionEvent)]);
   }
 
   onOrientation(e, absolute) {
     if (typeof e.webkitCompassHeading === 'number') this.heading = e.webkitCompassHeading;
     else if ((absolute || e.absolute) && e.alpha != null) this.heading = (360 - e.alpha) % 360;
     if (e.beta != null) this.beta = e.beta;
+  }
+
+  // Integrate the gyro's rotation rate (degrees per second) into turn.
+  onMotion(e) {
+    const r = e.rotationRate;
+    if (!r || !this.gyroMap) return;
+    let dt = e.interval;
+    if (!(dt > 0)) return;
+    dt = Math.min(0.1, dt > 1 ? dt / 1000 : dt); // ms per the spec; older iOS gave seconds
+    let x;
+    let y;
+    if (this.gyroMap === 'auto') {
+      // Phone upright or on its side, camera looking ahead: turning about the
+      // screen's vertical axis pans the picture, about its horizontal axis tilts it.
+      const a = ((screen.orientation?.angle ?? window.orientation ?? 0) * Math.PI) / 180;
+      x = (r.beta || 0) * Math.sin(a) + (r.gamma || 0) * Math.cos(a);
+      y = (r.beta || 0) * Math.cos(a) - (r.gamma || 0) * Math.sin(a);
+    } else {
+      [x, y] = this.gyroMap.map(([rate, sign]) => sign * (r[rate] || 0));
+    }
+    this.turn.x += x * dt;
+    this.turn.y += y * dt;
   }
 
   startGeo() {

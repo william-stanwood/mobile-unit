@@ -186,6 +186,7 @@ async function detectLoop() {
     lastPass = performance.now();
     if (!frame.capture(video)) continue;
     const now = performance.now();
+    const turn = { ...sensors.turn }; // where the view pointed when this frame was taken
     // A flag grabs the full-resolution frame here, at the same instant as the
     // detector's copy, so the saved boxes line up with the saved picture.
     const grab = flagRequested ? grabFrame() : null;
@@ -208,12 +209,14 @@ async function detectLoop() {
       if (grab) saveFlag(grab, dets);
       // Plates are masked, never tracked or read.
       plates.update(dets.filter((d) => d.kind === 'plate'), now);
+      for (const p of plates.list) if (p.seen === now) settle(p, turn);
       dets = dets.filter((d) => d.kind !== 'plate');
       const t = performance.now();
       const gap = Math.max(1, t - last);
       last = t;
       detInterval = detInterval ? detInterval * 0.9 + gap * 0.1 : gap;
       tracker.update(dets, now, detInterval);
+      for (const tr of tracker.tracks) if (tr.seen === now) settle(tr, turn);
       for (const tr of tracker.tracks) if (tr.kind === 'veh' && plates.within(tr.box)) tr.plateSeen = now;
     } else {
       if (grab) saveFlag(grab, []);
@@ -226,6 +229,36 @@ async function detectLoop() {
       updateSceneCues(state.scene);
     }
   }
+}
+
+// ---------------------------------------------------------------- reprojection
+
+// The camera's field of view across the video's width and height, in degrees.
+function videoFov() {
+  const vw = video.videoWidth || 9;
+  const vh = video.videoHeight || 16;
+  const t = Math.tan((CONFIG.cameraFovLong * RAD) / 2);
+  const deg = (r) => (2 * Math.atan(t * r)) / RAD;
+  return vw >= vh ? [CONFIG.cameraFovLong, deg(vh / vw)] : [deg(vw / vh), CONFIG.cameraFovLong];
+}
+
+// How far (in video units) to move something detected when the view pointed
+// at `at`, to where it is now. Drawing adds this to every box and plate mask.
+function reproject(at) {
+  if (!at || !CONFIG.display.gyro) return [0, 0];
+  const [fx, fy] = videoFov();
+  return [(sensors.turn.x - at.x) / fx, (sensors.turn.y - at.y) / fy];
+}
+
+// A fresh detection was taken at `turn`: re-base the drawn position so the
+// box doesn't jump, then let it glide to the new detection as usual.
+function settle(o, turn) {
+  if (o.rot) {
+    const [fx, fy] = videoFov();
+    o.disp[0] += (turn.x - o.rot.x) / fx;
+    o.disp[1] += (turn.y - o.rot.y) / fy;
+  }
+  o.rot = turn;
 }
 
 // ---------------------------------------------------------------- flag & export
@@ -748,6 +781,6 @@ function render(now) {
     speed: sensors.speed != null ? sensors.speed * (metric ? 3.6 : 2.237) : null,
     speedUnit: metric ? 'KM/H' : 'MPH',
   };
-  hud.draw({ tracks: tracker.tracks, plates: plates.list, gauges, cues: visibleCues, centre, host, interval: detInterval }, now, dt);
+  hud.draw({ tracks: tracker.tracks, plates: plates.list, gauges, cues: visibleCues, centre, host, interval: detInterval, reproject }, now, dt);
   requestAnimationFrame(render);
 }
