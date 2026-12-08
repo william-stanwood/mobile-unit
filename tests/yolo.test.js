@@ -491,3 +491,26 @@ test('native helper: refuses bad requests without reading them; a stalled upload
     native.stop();
   }
 });
+
+test('?native: a helper that starts after the page (Pi power-up) is waited for, not skipped', { skip: !hasNativePy && 'needs python3 with numpy + onnxruntime' }, async () => {
+  // A free port for the helper, which isn't running yet when the page loads.
+  const port = await new Promise((r) => {
+    const s = require('node:net').createServer().listen(0, '127.0.0.1', () => {
+      const p = s.address().port;
+      s.close(() => r(p));
+    });
+  });
+  const app = await openApp({ yolo: 'real', query: 'nogpu&native', isolate: true, native: port });
+  let native;
+  try {
+    await app.page.waitForFunction(() => document.querySelector('#boot-log').textContent.includes('NATIVE DETECTOR STARTING'), null, { timeout: 20000 });
+    native = await startNative(['--port', String(port)]);
+    await app.page.waitForFunction(() => document.querySelector('#boot-log').textContent.includes('DETECTOR ONLINE'), null, { timeout: 30000 });
+    const log = await app.page.textContent('#boot-log');
+    assert.match(log, /DETECTOR ONLINE \/\/ YOLOV8N-OIV7 \/\/ NATIVE/);
+    assert.doesNotMatch(log, /NOT RUNNING/);
+  } finally {
+    await app.close();
+    native?.stop();
+  }
+});

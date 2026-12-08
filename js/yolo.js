@@ -189,12 +189,27 @@ async function fetchWithProgress(url, onProgress) {
 // shrunk 416 x 416 frame and gets back the model output for the anchors
 // that scored above the floor. Falls back to
 // the browser if it isn't running.
-async function probeNative(log) {
-  try {
-    const r = await fetch('detect', { cache: 'no-store' });
-    const info = r.ok ? await r.json() : null;
-    if (info?.ok) return info;
-  } catch {}
+// 502 means the page's server was started with --native but the helper isn't
+// answering yet: at power-up on the Pi, Python takes a few seconds to load
+// ONNX Runtime, so wait for it (up to waitMs) rather than settle for the
+// browser for the whole session. Anything else (404: no --native) falls back
+// at once.
+async function probeNative(log, waitMs = 15000) {
+  const until = performance.now() + waitMs;
+  let said = false;
+  for (;;) {
+    let status = 0;
+    try {
+      const r = await fetch('detect', { cache: 'no-store' });
+      status = r.status;
+      const info = r.ok ? await r.json() : null;
+      if (info?.ok) return info;
+    } catch {}
+    if (status !== 502 || performance.now() > until) break;
+    if (!said) log?.('NATIVE DETECTOR STARTING // WAITING');
+    said = true;
+    await new Promise((r) => setTimeout(r, 500));
+  }
   log?.('NATIVE DETECTOR NOT RUNNING // IN-BROWSER', 'bad');
   return null;
 }
