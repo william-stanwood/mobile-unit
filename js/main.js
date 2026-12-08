@@ -10,7 +10,7 @@ import { sunPosition, msUntilSunset, compass } from './sun.js';
 import { Hud } from './hud.js';
 import { Panels } from './panels.js';
 import { Plates, maskPlates } from './plates.js';
-import { Voice, Listener, callout, report, timeLine, batteryLine, headingLine } from './voice.js';
+import { Voice, Listener, callout, report, timeLine, batteryLine, headingLine, recentLine } from './voice.js';
 import { SerialImu, imuAxes } from './imu.js';
 import { RateGovernor } from './governor.js';
 import { selfTest } from './selftest.js';
@@ -755,6 +755,7 @@ function onVoiceCommand(cmd) {
   else if (cmd === 'calibrate' && hud.glass) startCalib(false);
   else if (cmd === 'stop') listener.stop();
   else if (cmd === 'time') voice.say(timeLine(), { force: true });
+  else if (cmd === 'recent') voice.say(recentLine(panels.reads), { force: true });
   else if (cmd === 'heading') voice.say(headingLine(sensors.heading, sensors.speed, CONFIG.units === 'metric'), { force: true });
   else if (cmd === 'battery') {
     const say = (b) => voice.say(batteryLine(b), { force: true });

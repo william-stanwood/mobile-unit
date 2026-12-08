@@ -95,7 +95,27 @@ const COMMANDS = [
   ['time', /\b(time|clock)\b/],
   ['battery', /\bbattery\b/],
   ['heading', /\b(heading|compass|which way|direction|how fast|speed)\b/],
+  ['recent', /\b(recent|last seen|what was that|what did i (just )?pass(ed)?)\b/],
 ];
+// The answer to "what did I pass?": the last few vehicles from RECENT READS,
+// newest first. reads: [{track, at: Date}]; now: a Date.
+// "Last seen: red car, 12 seconds ago; white truck, 2 minutes ago"
+export function recentLine(reads, now = new Date(), max = 3) {
+  if (!reads?.length) return 'Nothing seen yet';
+  const ago = (ms) => {
+    const s = Math.max(0, Math.round(ms / 1000));
+    if (s < 60) return `${s} second${s === 1 ? '' : 's'} ago`;
+    const m = Math.round(s / 60);
+    return m < 60 ? `${m} minute${m === 1 ? '' : 's'} ago` : 'over an hour ago';
+  };
+  const items = reads.slice(0, max).map(({ track: t, at }) => {
+    const what = SPOKEN[t.short] || String(t.cls || t.short).toLowerCase();
+    const colour = t.colour && t.colour !== 'SAMPLING' ? `${t.colour.toLowerCase()} ` : '';
+    return `${colour}${what}, ${ago(now - at)}`;
+  });
+  return `Last seen: ${items.join('; ')}`;
+}
+
 // "It's 7:42 AM"
 export function timeLine(d = new Date()) {
   return `It's ${d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`;

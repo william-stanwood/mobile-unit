@@ -73,6 +73,25 @@ test('voice: time, battery and heading answers', async () => {
   assert.equal(headingLine(null, null), 'Heading unknown');
 });
 
+test('voice: "what did I pass?" lists the last vehicles seen, newest first', async () => {
+  const { parseCommand, recentLine } = await import('../js/voice.js');
+  assert.equal(parseCommand('what was that'), 'recent');
+  assert.equal(parseCommand('last seen'), 'recent');
+  assert.equal(parseCommand('unit, what did I just pass'), 'recent');
+  assert.equal(parseCommand('what did I pass'), null, 'four words need "unit" first');
+  const now = new Date(2026, 11, 8, 7, 42, 0);
+  const at = (s) => new Date(now - s * 1000);
+  const reads = [
+    { track: { short: 'CAR', colour: 'RED' }, at: at(12) },
+    { track: { short: 'TRUCK', colour: 'SAMPLING' }, at: at(1) },
+    { track: { short: 'BUS', colour: 'WHITE' }, at: at(130) },
+    { track: { short: 'CAR', colour: 'BLACK' }, at: at(4000) },
+  ];
+  assert.equal(recentLine(reads, now), 'Last seen: red car, 12 seconds ago; truck, 1 second ago; white bus, 2 minutes ago');
+  assert.equal(recentLine(reads.slice(3), now), 'Last seen: black car, over an hour ago');
+  assert.equal(recentLine([], now), 'Nothing seen yet');
+});
+
 test('voice: status report gives counts, then the nearest thing with its bearing', async () => {
   const { report } = await import('../js/voice.js');
   assert.equal(report([], 0, 65), 'All clear');
@@ -108,6 +127,8 @@ test('voice: callouts speak only with an on-device voice; spoken commands flag a
     await app.page.waitForFunction(() => SPOKEN.some((u) => /^Battery (\d+ percent|level not available)/.test(u.text)));
     await app.page.evaluate(() => RECS[0].say('which way'));
     await app.page.waitForFunction(() => SPOKEN.some((u) => /^Heading /.test(u.text)));
+    await app.page.evaluate(() => RECS[0].say('what was that'));
+    await app.page.waitForFunction(() => SPOKEN.some((u) => /^Last seen: (\w+ )?car, \d+ seconds? ago$/.test(u.text)));
     // "mute" turns callouts off and is remembered.
     await app.page.evaluate(() => RECS[0].say('mute'));
     assert.equal(await app.page.evaluate(() => [MU.voice.on, localStorage.getItem('mu-voice')].join()), 'false,0');

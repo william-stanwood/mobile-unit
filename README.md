@@ -109,6 +109,7 @@ Press `L` (or tap **VOICE**) to give it spoken commands. It listens one of two w
 | "glasses", "style", "calibrate" | Same as `G`, `T`, `C` (browser recognition only) |
 | "stop listening" | Microphone off (browser recognition only; otherwise tap VOICE) |
 | "time", "battery", "which way" / "speed" | Says the time ("It's 7:42 AM"), the battery level ("Battery 73 percent, charging", where the browser reports it), or heading and speed from GPS and compass ("Heading northeast, 23 miles per hour") (browser recognition only) |
+| "what was that" / "last seen" / "unit, what did I pass" | The last three vehicles from RECENT READS, newest first: "Last seen: red car, 12 seconds ago; white bus, 2 minutes ago" (browser recognition only) |
 
 While the microphone is open, the HUD shows `● MIC // ON-DEVICE` and the VOICE button lights up. Audio is processed as it arrives and dropped; it is never recorded or sent.
 
@@ -259,7 +260,7 @@ The suite opens the app in headless Chromium with a fake camera. Most tests stub
 
 ## Status
 
-Working, and covered by 55 automated tests (see above). Testing so far has been in headless and desktop Chromium, with fake cameras playing synthetic scenes and a real street photo, at a phone-sized viewport. There, the real YOLO model takes 180–200 ms a pass on single-threaded WebAssembly, and the HUD holds 60 fps because detection runs in a worker. Served with `npm start` (cross-origin isolated, 4 threads) it takes about 87 ms. It has not been run on a real iPhone yet, so the 15+ fps target from the brief is unverified. Check the `DET` figure in the CAM line on the phone.
+Working, and covered by 56 automated tests (see above). Testing so far has been in headless and desktop Chromium, with fake cameras playing synthetic scenes and a real street photo, at a phone-sized viewport. There, the real YOLO model takes 180–200 ms a pass on single-threaded WebAssembly, and the HUD holds 60 fps because detection runs in a worker. Served with `npm start` (cross-origin isolated, 4 threads) it takes about 87 ms. It has not been run on a real iPhone yet, so the 15+ fps target from the brief is unverified. Check the `DET` figure in the CAM line on the phone.
 
 ## Ideas for next
 
