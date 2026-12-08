@@ -160,6 +160,32 @@ test('glasses mode (?hud&flip=x): no video, no panels, bigger HUD, mirrored', as
   }
 });
 
+test('?detfps=3 caps detection passes; the HUD keeps drawing', async () => {
+  const app = await openApp({ dets: [CAR], query: 'detfps=3' });
+  try {
+    await app.engage();
+    await app.page.waitForFunction(() => MU.detector);
+    const n = await app.page.evaluate(async () => {
+      let calls = 0;
+      const d = MU.detector;
+      const detect = d.detect.bind(d);
+      d.detect = (...a) => (calls++, detect(...a));
+      let frames = 0;
+      const t0 = performance.now();
+      while (performance.now() - t0 < 2000) {
+        await new Promise((r) => requestAnimationFrame(r));
+        frames++;
+      }
+      return { calls, frames };
+    });
+    assert.ok(n.calls >= 4 && n.calls <= 7, `${n.calls} passes in 2 s`);
+    assert.ok(n.frames > 30, `${n.frames} frames drawn`);
+    assert.deepEqual(app.errors, []);
+  } finally {
+    await app.close();
+  }
+});
+
 test('lens patch (?hud&hudrect=160,160&hudscale=0.6): HUD drawn only inside the centred patch', async () => {
   const app = await openApp({ dets: [CAR], query: 'hud&hudrect=160,160&hudscale=0.6' });
   try {

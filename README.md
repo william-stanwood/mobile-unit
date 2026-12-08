@@ -126,6 +126,7 @@ A good routine is to record a drive with the phone's camera app, then on your Ma
 | `?calib=zoom,dx,dy` | Start glasses mode with this calibration, e.g. `?calib=0.8,0,-0.05`. Otherwise the last one saved with `C`. |
 | `?hudrect=w,h` or `?hudrect=x,y,w,h` | Glasses mode: draw the HUD only inside this patch of the screen, the part you see through a magnifier lens. No x, y = centred. Values up to 1 are fractions of the screen, larger ones CSS px, e.g. `?hud&hudrect=120,120`. The top bar is hidden; while calibrating, the patch is outlined. |
 | `?hudscale=0.6` | Glasses mode: HUD size (default 1.35). Go small when looking through a lens. |
+| `?detfps=8` | Cap detection at 8 passes a second. The HUD still draws every frame; the phone runs cooler and lasts longer, which matters in a headset. A flag is never held back. |
 | `?voice` | Start with spoken callouts on |
 | `?listen` | Start listening for spoken commands when you tap ENGAGE |
 

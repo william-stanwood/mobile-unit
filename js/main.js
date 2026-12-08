@@ -176,9 +176,14 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 async function detectLoop() {
   let last = performance.now();
   let lastScene = 0;
+  let lastPass = -Infinity;
+  const minGap = CONFIG.detector.maxFps ? 1000 / CONFIG.detector.maxFps : 0;
   for (;;) {
     await nextFrame();
     if (document.hidden || video.readyState < 2) continue;
+    // A flag is never held back by the cap.
+    if (!flagRequested && performance.now() - lastPass < minGap - 4) continue;
+    lastPass = performance.now();
     if (!frame.capture(video)) continue;
     const now = performance.now();
     // A flag grabs the full-resolution frame here, at the same instant as the

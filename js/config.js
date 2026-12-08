@@ -18,6 +18,12 @@ export const CONFIG = {
       webgpu: !params.has('nogpu'), // ?nogpu forces WebAssembly
       worker: !params.has('noworker'), // WebAssembly runs in a worker unless ?noworker
     },
+    // ?detfps=8 caps detection passes per second (0 = as fast as the phone
+    // goes). Less heat and battery in a headset; the HUD still draws every frame.
+    maxFps: (() => {
+      const v = Number(params.get('detfps'));
+      return v >= 1 && v <= 60 ? v : 0;
+    })(),
     base: 'lite_mobilenet_v2', // COCO-SSD base model
     minScore: params.get('model') === 'coco' ? 0.45 : 0.25, // Open Images scores run lower
     maxBoxes: 12,
