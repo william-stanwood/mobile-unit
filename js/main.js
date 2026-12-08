@@ -250,6 +250,8 @@ function setGlasses(on) {
   hud.patchGrid = CONFIG.display.patchGrid;
   hud.panel = CONFIG.display.panel;
   hud.setGlasses(on, CONFIG.display.glassesScale);
+  // The top bar's text grows with ?hudscale too (css: --glass-text).
+  document.body.style.setProperty('--glass-text', String(CONFIG.display.glassesScale / 1.35));
   measureSafe();
 }
 if (CONFIG.display.flip) document.body.classList.add(`flip-${CONFIG.display.flip}`);

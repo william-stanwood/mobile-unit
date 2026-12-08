@@ -506,6 +506,9 @@ test('?rig=pi: glasses, list, big text and auto rate in one flag; starts without
     assert.equal(r.glasses, true);
     assert.equal(r.panel, true);
     assert.equal(r.scale, 2.4, 'a value in the URL beats the preset');
+    // The top bar's text grows with it (11 px at the default 1.35).
+    const fs = await app.page.evaluate(() => parseFloat(getComputedStyle(document.querySelector('#topbar')).fontSize));
+    assert.ok(Math.abs(fs - (11 * 2.4) / 1.35) < 0.6, `top bar ${fs} px`);
     assert.equal(r.governor, true, 'detfps=auto');
     assert.match(r.log, /RIG \/\/ PI/);
     assert.match(r.log, /AUTOSTART/);

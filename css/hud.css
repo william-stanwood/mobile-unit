@@ -332,12 +332,15 @@ body.glasses #fx,
 body.glasses #bottom,
 body.glasses #actions,
 body.glasses .scanbar { display: none; }
+/* --glass-text follows ?hudscale (1 at the default 1.35), so the top bar
+   grows with the canvas text: ?rig=pi's hudscale 2 makes it ~1.5x. */
 body.glasses #topbar {
   background: #000;
   border-bottom-color: rgba(255, 255, 255, 0.35);
-  font-size: 11px;
+  font-size: calc(11px * var(--glass-text, 1));
 }
-body.glasses .tb-title { font-size: 14px; }
+body.glasses .tb-title { font-size: calc(14px * var(--glass-text, 1)); }
+body.glasses .rec { font-size: calc(10px * var(--glass-text, 1)); }
 body.glasses .k { color: #bdbdbd; }
 /* Glasses mode: drags and pinches on the screen go to the app (touch
    calibration), not to the browser. */
