@@ -181,6 +181,49 @@ test('?rig=ear: audio-only frame, starts by itself, speaks and listens, draws no
   }
 });
 
+// The frame's kill switch: while CAM_OFF is set the camera can't be opened,
+// as when it has no power.
+function killSwitch() {
+  window.CAM_OFF = true;
+  const md = navigator.mediaDevices;
+  const real = md.getUserMedia.bind(md);
+  md.getUserMedia = (c) => (window.CAM_OFF ? Promise.reject(new DOMException('Could not start video source', 'NotReadableError')) : real(c));
+}
+
+test('?rig=ear: camera off at start, then on, then pulled and back: each is spoken, nothing seen while it is off', async () => {
+  const app = await openApp({ dets: [CAR], query: 'rig=ear', init: [stubSpeech.toString(), killSwitch.toString(), 'stubSpeech(); killSwitch()'].join(';') });
+  try {
+    // Switch off at power-up: it says so and keeps trying, without a tap.
+    await app.page.waitForFunction(() => SPOKEN.some((u) => u.text === 'Camera off'));
+    assert.match(await app.page.textContent('#boot-log'), /CAMERA FAULT \/\/ .* \/\/ RETRYING/);
+    assert.equal(await app.page.evaluate(() => document.body.classList.contains('live')), false);
+    await app.page.evaluate(() => { CAM_OFF = false; });
+    await app.page.waitForSelector('body.live', { timeout: 15000 });
+    await app.page.waitForFunction(() => SPOKEN.some((u) => u.text === 'Camera on'));
+    await app.page.waitForFunction(() => SPOKEN.some((u) => u.text === 'car, left'));
+    assert.equal(await app.page.evaluate(() => SPOKEN.filter((u) => u.text === 'Mobile unit online').length), 1, 'online is said once, not per retry');
+
+    // Switch flipped off while live: the track ends.
+    await app.page.evaluate(() => {
+      CAM_OFF = true;
+      const t = document.querySelector('#feed').srcObject.getVideoTracks()[0];
+      t.stop();
+      t.dispatchEvent(new Event('ended'));
+    });
+    await app.page.waitForFunction(() => SPOKEN.filter((u) => u.text === 'Camera off').length === 2);
+    assert.equal(await app.page.evaluate(() => MU.tracker.tracks.length), 0, 'no stale tracks');
+    await app.page.waitForTimeout(800);
+    assert.equal(await app.page.evaluate(() => MU.tracker.tracks.length), 0, 'detection paused while it is off');
+    await app.page.evaluate(() => { CAM_OFF = false; });
+    await app.page.waitForFunction(() => SPOKEN.filter((u) => u.text === 'Camera on').length === 2, null, { timeout: 15000 });
+    await app.page.waitForFunction(() => MU.tracker.tracks.length > 0);
+    assert.match(await app.page.textContent('#boot-log'), /CAMERA LOST \/\/ RETRYING[\s\S]*CAMERA BACK/);
+    assert.deepEqual(app.errors, []);
+  } finally {
+    await app.close();
+  }
+});
+
 test('voice: no on-device voice means silence; server-only recognition is never started, training is offered', async () => {
   const app = await openApp({ init: [stubSpeech.toString(), 'stubSpeech({ localVoice: false, recognition: "cloud-only" })'].join(';') });
   try {

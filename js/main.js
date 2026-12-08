@@ -150,24 +150,77 @@ let wakeLock = null;
 
 let started = false; // things to start once, even if the camera fails and ENGAGE is tapped again
 
+// Camera off and back on (the frame's kill switch, a loose cable). With no
+// screen (?rig=ear) the only way to know is to hear it, so it's spoken when
+// callouts are on, and the camera is retried every few seconds instead of
+// waiting for a tap. Same on every rig with ?autostart, and after a loss.
+const CAM_RETRY_MS = 3000;
+let camDown = false; // the camera went away while live: detection pauses
+let camFaulted = false; // autostart couldn't open it yet
+
+function sayCam(on) {
+  // force: cut in over a callout, but only when callouts are on (not muted).
+  if (voice.on) voice.say(on ? 'Camera on' : 'Camera off', { force: true });
+}
+
+function watchCamera(open) {
+  const track = video.srcObject?.getVideoTracks?.()[0];
+  if (!track) return; // a test clip
+  track.addEventListener('ended', async () => {
+    camDown = true;
+    tracker.tracks = []; // nothing seen any more; don't keep stale boxes
+    log('CAMERA LOST // RETRYING', 'bad');
+    toast('CAMERA OFF');
+    sayCam(false);
+    for (;;) {
+      await sleep(CAM_RETRY_MS);
+      try {
+        source = await open();
+        break;
+      } catch {
+        // still off
+      }
+    }
+    camDown = false;
+    log(`CAMERA BACK // ${source.label}`, 'ok');
+    toast('CAMERA ON');
+    sayCam(true);
+    watchCamera(open);
+  }, { once: true });
+}
+
+let opening = false; // an open is in flight (a tap during an autostart retry waits its turn)
+
 async function engage(open) {
-  if (engaged) return;
+  if (engaged || opening) return;
   sensors.requestOrientation(); // first, while we still hold the tap gesture
   if (CONFIG.display.imu === 'serial') startImu();
-  voice.say('Mobile unit online', { force: !!voice.on }); // iOS only speaks after a first call from a tap
   if (!started) {
     started = true;
+    voice.say('Mobile unit online', { force: !!voice.on }); // iOS only speaks after a first call from a tap
     if (CONFIG.voice.listen) startListening();
     sensors.startGeo();
   }
-  log('OPENING CAMERA...');
+  if (!camFaulted) log('OPENING CAMERA...');
+  opening = true;
   try {
     source = await open();
   } catch (e) {
-    log(`CAMERA FAULT // ${String(e.message || e.name).toUpperCase()}`, 'bad');
+    opening = false;
+    if (camFaulted) return setTimeout(() => engage(open), CAM_RETRY_MS);
+    log(`CAMERA FAULT // ${String(e.message || e.name).toUpperCase()}${CONFIG.autostart ? ' // RETRYING' : ''}`, 'bad');
+    if (CONFIG.autostart) {
+      camFaulted = true;
+      sayCam(false);
+      setTimeout(() => engage(open), CAM_RETRY_MS);
+    }
     return;
   }
+  opening = false;
+  if (camFaulted) sayCam(true);
+  camFaulted = false;
   engaged = true;
+  watchCamera(open);
   if (source.fellBack) log('CHOSEN CAMERA NOT FOUND // USING REAR', 'bad');
   log(`FEED LIVE // ${source.name ? `${camShort(source.name)} // ` : ''}${source.label}`, 'ok');
   keepAwake();
@@ -383,7 +436,7 @@ async function detectLoop() {
   const fixedGap = CONFIG.detector.maxFps ? 1000 / CONFIG.detector.maxFps : 0;
   for (;;) {
     await nextFrame();
-    if (document.hidden || video.readyState < 2) continue;
+    if (camDown || document.hidden || video.readyState < 2) continue;
     const minGap = governor ? 1000 / governor.cap : fixedGap;
     // A flag is never held back by the cap.
     if (!flagRequested && performance.now() - lastPass < minGap - 4) continue;
