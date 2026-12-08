@@ -460,3 +460,33 @@ test('a remembered camera that is gone falls back to the rear camera', async () 
     await app.close();
   }
 });
+
+test('?panel: bearing strip and a list instead of boxes, nearest first, plates still masked', async () => {
+  const app = await openApp({ dets: [PEDESTRIAN, CAR], query: 'hud&panel' });
+  try {
+    await app.engage();
+    await app.page.waitForFunction(() => MU.tracker.tracks.filter((t) => t.id != null).length >= 2);
+    await app.page.waitForTimeout(400);
+    const r = await app.page.evaluate(() => ({
+      rows: MU.hud.lastPanel.rows,
+      marks: MU.hud.lastPanel.marks.length,
+      boxCards: MU.hud.lastCards.filter((c) => c.mode === 'box').length,
+      vw: MU.hud.video.videoWidth,
+      vh: MU.hud.video.videoHeight,
+    }));
+    assert.equal(r.boxCards, 0, 'no cards on boxes');
+    assert.ok(r.marks >= 2, `${r.marks} strip marks`);
+    const veh = r.rows.findIndex((x) => /VEH \d{3}/.test(x.text));
+    const ped = r.rows.findIndex((x) => /PED \d{3}/.test(x.text));
+    assert.ok(veh >= 0 && ped >= 0, JSON.stringify(r.rows));
+    assert.ok(veh < ped, 'bigger (nearer) thing listed first');
+    assert.match(r.rows[veh].text, /PLATE MASKED/);
+    // Car centre at x = 0.225 of the frame: left of the camera's axis.
+    const hfov = r.vw >= r.vh ? 65 : (2 * Math.atan(Math.tan((65 * Math.PI) / 360) * (r.vw / r.vh)) * 180) / Math.PI;
+    assert.ok(Math.abs(r.rows[veh].bearing - (0.225 - 0.5) * hfov) < 2, `bearing ${r.rows[veh].bearing}`);
+    assert.match(r.rows[veh].text, /\d+°L/);
+    assert.deepEqual(app.errors, []);
+  } finally {
+    await app.close();
+  }
+});

@@ -74,6 +74,10 @@ export class Hud {
     this.calibTouch = false; // started by touch: show touch instructions
     this.listening = false; // draws the MIC light
     this.glass = false; // glasses mode: brighter keys, no dark card fills
+    // Panel layout (?panel): a bearing strip and a list instead of boxes on
+    // things. For a camera that doesn't turn with your eyes (Phase 1: phone on
+    // the chest), where world-anchored boxes wouldn't line up anyway.
+    this.panel = false;
     this.rect = null; // glasses mode: {x?, y?, w, h} patch to draw in (see config hudrect)
     this.R = { x: 0, y: 0, w: 0, h: 0 }; // that patch in CSS px, or the whole screen
     this.setStyle('unit');
@@ -181,6 +185,7 @@ export class Hud {
     }
     const map = this.mapper();
     const cards = [];
+    const list = []; // panel layout entries
     const k = 1 - Math.exp(-dt * 14);
 
     for (const t of st.tracks) {
@@ -194,6 +199,13 @@ export class Hud {
       if (alpha <= 0) continue;
       const card = describeTrack(t, st.host, now);
       const th = this.T[card.theme];
+      if (this.panel) {
+        if (t.id != null || t.hits >= 2) {
+          const nx = t.disp[0] + rx + t.disp[2] / 2;
+          list.push({ theme: card.theme, title: card.title, extra: panelExtra(t, card), nx, alpha, size: t.disp[2] * t.disp[3], moving: t.moving, vx: t.vx });
+        }
+        continue;
+      }
       ctx.globalAlpha = alpha;
       if (this.style === 'holo') {
         this.holoTarget(x0, y0, x1, y1, th.mark, t.id == null, now, t.born);
@@ -233,6 +245,10 @@ export class Hud {
 
     for (const cue of st.cues) {
       if (cue.alpha <= 0) continue;
+      if (this.panel) {
+        list.push({ theme: cue.theme, title: cue.title, extra: '', nx: cue.x, alpha: cue.alpha, size: -1, cue: true });
+        continue;
+      }
       const [px, py] = map(cue.x, cue.y);
       ctx.globalAlpha = cue.alpha;
       if (cue.marker === 'reticle') this.reticle(px, py, this.T[cue.theme].mark);
@@ -247,14 +263,20 @@ export class Hud {
 
     // Keep cards off the centre core and its DET readout (holo look), which
     // matters most in a small lens patch where everything is close together.
-    const avoid = this.style === 'holo' ? [{ x: cx - 75, y: cy - 40, w: 115, h: 80 }] : [];
+    const avoid = this.panel ? [this.panelList(list, st.fov, now)] : this.style === 'holo' ? [{ x: cx - 75, y: cy - 40, w: 115, h: 80 }] : [];
     this.layout(cards, avoid);
     this.lastCards = cards; // for tests
     for (const c of cards) this.card(c, now);
 
     ctx.globalAlpha = 1;
     if (this.calibrating) this.calibFrame(map);
-    if (this.style === 'holo') this.core(cx, cy, now, st.gauges);
+    if (this.panel) {
+      // No core in the panel layout: the list needs the room. A small centre
+      // mark still shows where the camera points.
+      ctx.globalAlpha = 0.7;
+      this.plus(cx, cy, this.accent);
+      ctx.globalAlpha = 1;
+    } else if (this.style === 'holo') this.core(cx, cy, now, st.gauges);
     else this.crosshair(cx, cy);
     if (this.listening) {
       // Listening light: on whenever the microphone is in use.
@@ -266,6 +288,82 @@ export class Hud {
       ctx.globalAlpha = 1;
     }
     if (clip) ctx.restore();
+  }
+
+  // Panel layout: a strip across the top showing the camera's view left to
+  // right with a mark for each thing, then one line per thing: bearing from
+  // the camera's axis, title, status. Biggest (nearest) first; host and
+  // operator last. Returns the rectangle it used, for the card layout to avoid.
+  panelList(list, fov, now) {
+    const ctx = this.ctx;
+    const hfov = (fov && fov[0]) || 65;
+    const x0 = 6;
+    const x1 = this.W - 6;
+    const top = this.safeTop + 4;
+    const sy = top + 7; // strip baseline
+    const line = this.T.white.line;
+    ctx.globalAlpha = 1;
+    ctx.strokeStyle = line;
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(x0, sy + 0.5);
+    ctx.lineTo(x1, sy + 0.5);
+    for (const f of [0, 0.25, 0.5, 0.75, 1]) {
+      const x = Math.round(x0 + f * (x1 - x0)) + 0.5;
+      const h = f === 0.5 ? 6 : 3;
+      ctx.moveTo(x, sy - h);
+      ctx.lineTo(x, sy + h);
+    }
+    ctx.stroke();
+    const marks = [];
+    for (const e of list) {
+      const x = x0 + clamp(e.nx, 0, 1) * (x1 - x0);
+      const th = this.T[e.theme];
+      ctx.globalAlpha = e.alpha;
+      ctx.fillStyle = th.mark;
+      ctx.beginPath();
+      if (e.cue) {
+        ctx.moveTo(x, sy - 4); ctx.lineTo(x + 3, sy); ctx.lineTo(x, sy + 4); ctx.lineTo(x - 3, sy);
+      } else {
+        ctx.moveTo(x - 3, sy - 6); ctx.lineTo(x + 3, sy - 6); ctx.lineTo(x, sy - 1);
+      }
+      ctx.fill();
+      if (e.moving) {
+        const d = e.vx >= 0 ? 1 : -1;
+        ctx.fillRect(Math.min(x, x + d * 6), sy + 2, 6, 1);
+      }
+      marks.push(Math.round(x));
+    }
+
+    list.sort((a, b) => (a.theme === 'red') - (b.theme === 'red') || b.size - a.size);
+    const ly = sy + 10;
+    const maxRows = Math.max(1, Math.floor((this.H - this.safeBottom - 16 - ly) / (LINE_H + 1)));
+    const chars = Math.max(8, Math.floor((x1 - x0 - 8) / this.cw));
+    const rows = list.length > maxRows ? list.slice(0, maxRows - 1) : list;
+    const out = rows.map((e) => {
+      const b = (e.nx - 0.5) * hfov;
+      const bearing = Math.abs(b) < 2 ? 'AHEAD' : `${Math.round(Math.abs(b))}°${b < 0 ? 'L' : 'R'}`;
+      const text = `${bearing.padStart(5)} ${e.title}${e.extra ? ` · ${e.extra}` : ''}`;
+      return { theme: e.theme, alpha: e.alpha, bearing: b, text: text.length > chars ? `${text.slice(0, chars - 1)}…` : text };
+    });
+    if (rows.length < list.length) out.push({ theme: 'white', alpha: 1, bearing: null, text: `  +${list.length - rows.length} MORE` });
+    const h = out.length * (LINE_H + 1) + 6;
+    const w = Math.ceil(Math.max(0, ...out.map((r) => r.text.length)) * this.cw + 10);
+    if (out.length && !this.glass) {
+      ctx.globalAlpha = 1;
+      ctx.fillStyle = this.T.white.fill;
+      ctx.fillRect(x0, ly - 3, w, h);
+    }
+    ctx.font = `8px ${MONO}`;
+    ctx.textBaseline = 'top';
+    out.forEach((r, i) => {
+      ctx.globalAlpha = r.alpha;
+      ctx.fillStyle = r.theme === 'white' ? this.T.white.val : this.T[r.theme].title;
+      ctx.fillText(r.text, x0 + 4, ly + i * (LINE_H + 1));
+    });
+    ctx.globalAlpha = 1;
+    this.lastPanel = { rows: out, marks }; // for tests
+    return { x: x0, y: top - 4, w: Math.max(w, x1 - x0), h: ly - top + 4 + h };
   }
 
   layout(cards, avoid = []) {
@@ -685,6 +783,14 @@ export class Hud {
     ctx.fillStyle = this.accent;
     ctx.fillRect(x - 1, y - 1, 2, 2);
   }
+}
+
+// The one status word a panel-layout line adds after the title.
+function panelExtra(t, card) {
+  if (t.id == null) return card.rows[0]?.[1] || '';
+  if (t.kind === 'veh') return `${t.moving ? `MOVING ${t.vx >= 0 ? '→' : '←'}` : 'PARKED'} · PLATE MASKED`;
+  if (t.kind === 'ped') return t.moving ? 'WALKING' : 'STATIONARY';
+  return '';
 }
 
 // What a tracked object's label card says.

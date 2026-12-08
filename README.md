@@ -165,6 +165,7 @@ A good routine is to record a drive with the phone's camera app, then on your Ma
 | `?camflip=x` / `y` / `xy` | Undo a mirror in front of the camera (a periscope mirror flips its picture). Applied before detection, in saved frames and on screen. |
 | `?calib=zoom,dx,dy` | Start glasses mode with this calibration, e.g. `?calib=0.8,0,-0.05`. Otherwise the last one saved with `C`. |
 | `?hudrect=w,h` or `?hudrect=x,y,w,h` | Glasses mode: draw the HUD only inside this patch of the screen, the part you see through a magnifier lens. No x, y = centred. Values up to 1 are fractions of the screen, larger ones CSS px, e.g. `?hud&hudrect=120,120`. The top bar is hidden; while calibrating, the patch is outlined. |
+| `?panel` | A strip across the top showing the camera's view left to right, with a mark for each thing found, and a list underneath: bearing from the camera's axis (`18°L`, `AHEAD`), what it is and whether it's moving, nearest first. No boxes on things. For glasses where the camera doesn't turn with your head (phone on your chest), so boxes couldn't line up with what you see. Works with or without `?hud`. |
 | `?patchgrid` | Glasses mode: instead of the HUD, cover the screen in cells labelled with their centre (CSS px). Look through the lens and read the label in the middle of what you see. |
 | `?hudat=x,y` | With `?hudrect=w,h`: centre the patch on that point, e.g. `?hud&hudrect=130,130&hudat=300,180` |
 | `?hudscale=0.6` | Glasses mode: HUD size (default 1.35). Go small when looking through a lens. |
@@ -241,7 +242,7 @@ The suite opens the app in headless Chromium with a fake camera. Most tests stub
 
 ## Status
 
-Working, and covered by 37 automated tests (see above). Testing so far has been in headless and desktop Chromium, with fake cameras playing synthetic scenes and a real street photo, at a phone-sized viewport. There, the real YOLO model takes 180–200 ms a pass on single-threaded WebAssembly, and the HUD holds 60 fps because detection runs in a worker. Served with `npm start` (cross-origin isolated, 4 threads) it takes about 87 ms. It has not been run on a real iPhone yet, so the 15+ fps target from the brief is unverified. Check the `DET` figure in the CAM line on the phone.
+Working, and covered by 38 automated tests (see above). Testing so far has been in headless and desktop Chromium, with fake cameras playing synthetic scenes and a real street photo, at a phone-sized viewport. There, the real YOLO model takes 180–200 ms a pass on single-threaded WebAssembly, and the HUD holds 60 fps because detection runs in a worker. Served with `npm start` (cross-origin isolated, 4 threads) it takes about 87 ms. It has not been run on a real iPhone yet, so the 15+ fps target from the brief is unverified. Check the `DET` figure in the CAM line on the phone.
 
 ## Ideas for next
 

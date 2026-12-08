@@ -206,6 +206,7 @@ function setGlasses(on) {
   document.body.classList.toggle('patchgrid', on && CONFIG.display.patchGrid);
   hud.rect = CONFIG.display.hudrect;
   hud.patchGrid = CONFIG.display.patchGrid;
+  hud.panel = CONFIG.display.panel;
   hud.setGlasses(on, CONFIG.display.glassesScale);
   measureSafe();
 }
@@ -948,6 +949,6 @@ function render(now) {
     speed: sensors.speed != null ? sensors.speed * (metric ? 3.6 : 2.237) : null,
     speedUnit: metric ? 'KM/H' : 'MPH',
   };
-  hud.draw({ tracks: tracker.tracks, plates: plates.list, gauges, cues: visibleCues, centre, host, interval: detInterval, reproject }, now, dt);
+  hud.draw({ tracks: tracker.tracks, plates: plates.list, gauges, cues: visibleCues, centre, host, interval: detInterval, reproject, fov: videoFov() }, now, dt);
   requestAnimationFrame(render);
 }

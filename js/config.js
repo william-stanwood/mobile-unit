@@ -82,6 +82,10 @@ export const CONFIG = {
     // the HUD. Look through the lens, read the label in the middle, and use it
     // as ?hudat=. See BUILD notes in the README.
     patchGrid: params.has('patchgrid'),
+    // ?panel: a bearing strip and a list of what's around instead of boxes
+    // drawn on things. For a camera that doesn't turn with your head (Phase 1
+    // glasses: phone on the chest), where boxes can't line up with the world.
+    panel: params.has('panel'),
     // A periscope mirror in front of the camera flips its image. ?camflip=x,
     // y or xy undoes that before detection, in saved frames and on screen.
     // Starting calibration for glasses mode: ?calib=zoom,dx,dy (e.g. 0.8,0,-0.05).
