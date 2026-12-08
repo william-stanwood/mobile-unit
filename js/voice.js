@@ -91,7 +91,7 @@ const COMMANDS = [
   ['calibrate', /\bcalibrat/],
   ['stop', /\bstop listening\b/],
   // Quick answers, spoken. Only with the browser's on-device recognition:
-  // the trained spotter knows just flag, status, mute and speak.
+  // the trained spotter knows just flag, status, mute, speak and recent.
   ['time', /\b(time|clock)\b/],
   ['battery', /\bbattery\b/],
   ['heading', /\b(heading|compass|which way|direction|how fast|speed)\b/],
@@ -153,7 +153,7 @@ export function parseCommand(text) {
 // 2. otherwise the trained spotter in kws.js: you say each command three
 //    times once, then it matches what you say against those.
 // If neither is possible, start() returns 'untrained' and nothing listens.
-const SPOTTER_CMD = { flag: 'flag', status: 'status', mute: 'mute', speak: 'unmute' };
+const SPOTTER_CMD = { flag: 'flag', status: 'status', mute: 'mute', speak: 'unmute', recent: 'recent' };
 
 export class Listener {
   constructor(lang, onCommand, onState, store = globalThis.localStorage) {
@@ -269,17 +269,20 @@ export class Listener {
   // Record each command KWS_REPEATS times. prompt(cmd, n, of) shows what to
   // say. Resolves with how many recordings the others recognise (a quick
   // check that the commands sound different enough); rejects if cancelled.
-  async train(prompt) {
+  // missingOnly: keep the commands already trained and record only the ones
+  // added since (a training saved before "recent" existed).
+  async train(prompt, { missingOnly = false } = {}) {
     if (this.busy) throw new Error('busy');
     if (this.on) this.stop();
     this.busy = true;
     let take = null;
     let mic = null;
-    const t = {};
+    const t = missingOnly ? { ...this.spotter.templates } : {};
+    const todo = KWS_COMMANDS.filter((c) => !t[c]?.length);
     try {
       mic = await openMic((x, sr) => take?.(features(x, sr)));
       this.onState('training');
-      for (const cmd of KWS_COMMANDS) {
+      for (const cmd of todo) {
         t[cmd] = [];
         for (let n = 1; n <= KWS_REPEATS; n++) {
           prompt(cmd, n, KWS_REPEATS);
@@ -300,6 +303,12 @@ export class Listener {
     this.spotter = new Spotter(t);
     this.store?.setItem('mu-kws', JSON.stringify(this.spotter.toJSON()));
     return this.spotter.selfCheck();
+  }
+
+  // Commands a saved training lacks (empty if none is saved, or it's complete).
+  get missing() {
+    const have = Object.keys(this.spotter.templates).filter((c) => this.spotter.templates[c]?.length);
+    return have.length ? KWS_COMMANDS.filter((c) => !have.includes(c)) : [];
   }
 
   forget() {

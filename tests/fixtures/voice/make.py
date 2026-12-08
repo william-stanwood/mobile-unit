@@ -30,3 +30,10 @@ for cmd in ['flag', 'status', 'mute', 'speak']:
         save(f'{cmd}-test{i}', say(cmd, sp, p), snr)
 for word in ['hello', 'banana', 'seven', 'glasses', 'what time is it']:
     save('other-' + word.replace(' ', '-'), say(word, 165, 50), 20)
+# Added later, at the end so the files above (and their noise) don't change:
+# the fifth command, "recent" (what was that?).
+for cmd in ['recent']:
+    for i, (sp, p) in enumerate([(150, 45), (165, 50), (180, 55)], 1):
+        save(f'{cmd}-train{i}', say(cmd, sp, p))
+    for i, (sp, p, snr) in enumerate([(140, 42, None), (175, 58, 20), (195, 48, 12)], 1):
+        save(f'{cmd}-test{i}', say(cmd, sp, p), snr)

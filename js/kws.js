@@ -9,7 +9,9 @@
 // handful of words. It does not identify anyone; it only answers "which of
 // these commands, or none".
 
-export const KWS_COMMANDS = ['flag', 'status', 'mute', 'speak'];
+// "recent" (what was that?) came later: a training saved before it is topped
+// up with just that word (Listener.train, missingOnly).
+export const KWS_COMMANDS = ['flag', 'status', 'mute', 'speak', 'recent'];
 export const KWS_REPEATS = 3;
 
 const HOP_MS = 10;

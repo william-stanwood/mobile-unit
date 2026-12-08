@@ -99,7 +99,7 @@ Press `V` and the unit speaks new vehicles and pedestrians as they're confirmed:
 Press `L` (or tap **VOICE**) to give it spoken commands. It listens one of two ways, both on the device:
 
 1. **The browser's own recognition**, but only where it can run on the device (`processLocally`, checked before the microphone opens): desktop Chrome and Edge 139+ and Firefox 160+ in December 2026. Say a short phrase, or start a longer one with "unit" ("unit, status report").
-2. **Everywhere else, including phones, a recogniser you train.** Chrome on Android and Safari on iOS only offer server-side recognition, which the unit never uses. The first time you tap VOICE there, it asks you to say each of four commands three times: **flag, status, mute, speak**. It keeps a compact acoustic fingerprint of each (MFCC features, not audio) in the browser's storage and matches what you say against them. Do the training somewhere quiet, in the voice you'll use. Hold VOICE (or press `K`) to train again; `Shift+K` deletes the training; `Esc` cancels it.
+2. **Everywhere else, including phones, a recogniser you train.** Chrome on Android and Safari on iOS only offer server-side recognition, which the unit never uses. The first time you tap VOICE there, it asks you to say each of five commands three times: **flag, status, mute, speak, recent** ("recent" answers like "what was that": the last few vehicles seen). A training saved before "recent" was added is kept: the next time you start listening, it asks only for "recent". It keeps a compact acoustic fingerprint of each (MFCC features, not audio) in the browser's storage and matches what you say against them. Do the training somewhere quiet, in the voice you'll use. Hold VOICE (or press `K`) to train again; `Shift+K` deletes the training; `Esc` cancels it.
 
 | Say | Does |
 |---|---|
@@ -262,7 +262,7 @@ The suite opens the app in headless Chromium with a fake camera. Most tests stub
 
 ## Status
 
-Working, and covered by 58 automated tests (see above). Testing so far has been in headless and desktop Chromium, with fake cameras playing synthetic scenes and a real street photo, at a phone-sized viewport. There, the real YOLO model takes 180–200 ms a pass on single-threaded WebAssembly, and the HUD holds 60 fps because detection runs in a worker. Served with `npm start` (cross-origin isolated, 4 threads) it takes about 87 ms. It has not been run on a real iPhone yet, so the 15+ fps target from the brief is unverified. Check the `DET` figure in the CAM line on the phone.
+Working, and covered by 59 automated tests (see above). Testing so far has been in headless and desktop Chromium, with fake cameras playing synthetic scenes and a real street photo, at a phone-sized viewport. There, the real YOLO model takes 180–200 ms a pass on single-threaded WebAssembly, and the HUD holds 60 fps because detection runs in a worker. Served with `npm start` (cross-origin isolated, 4 threads) it takes about 87 ms. It has not been run on a real iPhone yet, so the 15+ fps target from the brief is unverified. Check the `DET` figure in the CAM line on the phone.
 
 ## Ideas for next
 

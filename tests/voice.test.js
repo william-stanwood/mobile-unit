@@ -271,7 +271,7 @@ test('voice spotter: trained on 3 recordings per command, it gets held-out ones 
   const t = {};
   for (const c of KWS_COMMANDS) t[c] = await Promise.all([1, 2, 3].map((i) => utterance(`${c}-train${i}`)));
   const sp = new Spotter(t);
-  assert.deepEqual(sp.selfCheck(), { ok: 12, of: 12 });
+  assert.deepEqual(sp.selfCheck(), { ok: 15, of: 15 });
   for (const c of KWS_COMMANDS) {
     for (const i of [1, 2, 3]) assert.equal(sp.match(await utterance(`${c}-test${i}`)).cmd, c, `${c}-test${i}`);
   }
@@ -283,12 +283,13 @@ test('voice spotter: trained on 3 recordings per command, it gets held-out ones 
   assert.equal(back.match(await utterance('status-test2')).cmd, 'status');
 });
 
-// One WAV that says the 12 training words in order with gaps, at 16 kHz.
-function trainingTrack() {
+// One WAV that says each word's 3 training recordings in order with gaps, at
+// 16 kHz (by default all five commands: 15 words).
+function trainingTrack(words = ['flag', 'status', 'mute', 'speak', 'recent']) {
   const parts = [];
   const gap = (s) => parts.push(new Float32Array(Math.round(16000 * s)));
   gap(1.5);
-  for (const c of ['flag', 'status', 'mute', 'speak']) {
+  for (const c of words) {
     for (const i of [1, 2, 3]) {
       const { x, sr } = readWav(`${c}-train${i}`);
       const y = new Float32Array(Math.round((x.length * 16000) / sr));
@@ -322,7 +323,7 @@ test('voice spotter in the app: K trains from the microphone, then saying "flag"
     await app.page.waitForFunction(() => document.querySelector('#toast').textContent.startsWith('VOICE TRAINED'), null, { timeout: 60000 });
     const trained = await app.page.evaluate(() => [document.querySelector('#toast').textContent, Object.keys(JSON.parse(localStorage.getItem('mu-kws')))]);
     assert.equal(trained[0], 'VOICE TRAINED // LISTENING', 'every recording recognised by the others');
-    assert.deepEqual(trained[1], ['flag', 'status', 'mute', 'speak']);
+    assert.deepEqual(trained[1], ['flag', 'status', 'mute', 'speak', 'recent']);
     // Listening starts by itself; the track loops, and its "flag"s flag frames.
     await app.page.waitForFunction(() => MU.listener.on && MU.hud.listening);
     await app.page.waitForFunction(() => /EXPORT 0[1-9]/.test(document.querySelector('#export').textContent), null, { timeout: 60000 });
@@ -331,6 +332,35 @@ test('voice spotter in the app: K trains from the microphone, then saying "flag"
     await app.page.keyboard.press('L');
     await app.page.keyboard.press('K');
     assert.equal(await app.page.evaluate(() => localStorage.getItem('mu-kws')), null);
+    assert.deepEqual(app.errors, []);
+  } finally {
+    await app.close();
+  }
+});
+
+test('voice spotter: a training saved before "recent" existed is kept; only "recent" is asked for, then it answers', async () => {
+  const { Spotter } = await import('../js/kws.js');
+  const t = {};
+  for (const c of ['flag', 'status', 'mute', 'speak']) t[c] = await Promise.all([1, 2, 3].map((i) => utterance(`${c}-train${i}`)));
+  const old = JSON.stringify(new Spotter(t).toJSON());
+  const app = await openApp({
+    dets: [CAR],
+    query: 'voice',
+    audio: trainingTrack(['recent']),
+    init: [stubSpeech.toString(), 'stubSpeech({ recognition: "cloud-only" })', `localStorage.setItem('mu-kws', ${JSON.stringify(old)})`].join(';'),
+  });
+  try {
+    await app.engage();
+    await app.page.evaluate(() => { window.PROMPTS = []; new MutationObserver(() => PROMPTS.push(document.querySelector('#toast').textContent)).observe(document.querySelector('#toast'), { childList: true, characterData: true, subtree: true }); });
+    await app.page.keyboard.press('l'); // start listening: the saved training lacks "recent"
+    await app.page.waitForFunction(() => document.querySelector('#toast').textContent.startsWith('VOICE TRAINED'), null, { timeout: 60000 });
+    const r = await app.page.evaluate(() => ({ prompts: PROMPTS.filter((p) => p.startsWith('SAY')), saved: JSON.parse(localStorage.getItem('mu-kws')) }));
+    assert.deepEqual([...new Set(r.prompts)], ['SAY "RECENT" // 1 OF 3', 'SAY "RECENT" // 2 OF 3', 'SAY "RECENT" // 3 OF 3'], 'only the new word');
+    assert.deepEqual(Object.keys(r.saved), ['flag', 'status', 'mute', 'speak', 'recent']);
+    assert.deepEqual(r.saved.flag, JSON.parse(old).flag, 'the old training is kept as it was');
+    // The track loops "recent": the unit answers with what it saw last.
+    await app.page.waitForFunction(() => MU.listener.on);
+    await app.page.waitForFunction(() => SPOKEN.some((u) => /^Last seen: (\w+ )?car, /.test(u.text)), null, { timeout: 60000 });
     assert.deepEqual(app.errors, []);
   } finally {
     await app.close();

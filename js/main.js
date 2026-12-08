@@ -769,7 +769,7 @@ function setVoice(on) {
 // this starts the training instead.
 async function startListening() {
   const r = await listener.start();
-  if (r === 'untrained') return trainVoice();
+  if (r === 'untrained') return trainVoice({ missingOnly: listener.missing.length > 0 });
   if (r === 'downloading') toast('ON-DEVICE SPEECH STILL DOWNLOADING // TRY AGAIN SOON');
 }
 
@@ -777,10 +777,13 @@ const toggleListening = () => (listener.on ? listener.stop() : startListening())
 
 // Say each command three times. Before mounting the glasses: the prompts are
 // on the phone screen.
-async function trainVoice() {
+// missingOnly: a training from before a command was added; ask only for the new
+// one(s) and keep the rest.
+async function trainVoice({ missingOnly = false } = {}) {
   if (listener.busy) return;
+  if (missingOnly) toast(`NEW COMMAND // ${listener.missing.join(', ').toUpperCase()}`, 2500);
   try {
-    const { ok, of } = await listener.train((cmd, n, of) => toast(`SAY "${cmd.toUpperCase()}" // ${n} OF ${of}`, 60000));
+    const { ok, of } = await listener.train((cmd, n, of) => toast(`SAY "${cmd.toUpperCase()}" // ${n} OF ${of}`, 60000), { missingOnly });
     onListenState('off', true);
     toast(ok === of ? 'VOICE TRAINED // LISTENING' : `VOICE TRAINED // ${ok}/${of} CHECKS OK // K TO RETRAIN`, 3000);
     await listener.start();
