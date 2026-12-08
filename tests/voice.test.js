@@ -257,6 +257,49 @@ test('?cue: a tone panned to the side of the callout plays with it; none without
   }
 });
 
+// A camera clip for --use-file-for-fake-video-capture: `black` seconds of
+// black (shutter closed), then `open` seconds of a grey picture with
+// texture, at 10 fps, looped by the browser.
+function shutterClip(black = 2, open = 2) {
+  const W = 160, H = 120, fps = 10;
+  const frame = (y) => {
+    const b = Buffer.alloc(W * H * 1.5, 128);
+    for (let i = 0; i < W * H; i++) b[i] = y === 16 ? 16 : 60 + ((i * 37) % 140);
+    return Buffer.concat([Buffer.from('FRAME\n'), b]);
+  };
+  const dark = frame(16), pic = frame(128);
+  const parts = [Buffer.from(`YUV4MPEG2 W${W} H${H} F${fps}:1 Ip A1:1 C420jpeg\n`)];
+  for (let i = 0; i < black * fps; i++) parts.push(dark);
+  for (let i = 0; i < open * fps; i++) parts.push(pic);
+  const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'mu-shutter-')), 'shutter.y4m');
+  fs.writeFileSync(file, Buffer.concat(parts));
+  return file;
+}
+
+test('shutter: a black picture is "Camera covered" (detection paused, boxes cleared), then "Camera clear"', async () => {
+  const app = await openApp({ dets: [CAR], query: 'voice', video: shutterClip(2.5, 2.5), init: stubSpeech });
+  try {
+    await app.engage();
+    await app.page.waitForFunction(() => SPOKEN.some((u) => u.text === 'Camera covered'), null, { timeout: 20000 });
+    assert.equal(await app.page.evaluate(() => [MU.state.covered, MU.tracker.tracks.length].join()), 'true,0');
+    await app.page.waitForFunction(() => SPOKEN.some((u) => u.text === 'Camera clear'), null, { timeout: 20000 });
+    await app.page.waitForFunction(() => !MU.state.covered && MU.tracker.tracks.length > 0);
+    assert.match(await app.page.textContent('#boot-log'), /CAMERA COVERED \/\/ DETECTION PAUSED[\s\S]*CAMERA CLEAR/);
+    assert.deepEqual(app.errors, []);
+  } finally {
+    await app.close();
+  }
+});
+
+test('shutter: dark but with lights (a street at night) is not "covered"', async () => {
+  const { isCovered } = await import('../js/analyze.js');
+  const px = (n, f) => { const d = new Uint8ClampedArray(n * 4); for (let i = 0; i < n; i++) { const v = f(i); d.set([v, v, v, 255], i * 4); } return d; };
+  assert.equal(isCovered(px(20000, () => 4)), true, 'black');
+  assert.equal(isCovered(px(20000, (i) => (i % 50 === 0 ? 230 : 6))), false, 'black with 2% lights');
+  assert.equal(isCovered(px(20000, () => 90)), false, 'dim room');
+  assert.equal(isCovered(null), false);
+});
+
 test('voice: no on-device voice means silence; server-only recognition is never started, training is offered', async () => {
   const app = await openApp({ init: [stubSpeech.toString(), 'stubSpeech({ localVoice: false, recognition: "cloud-only" })'].join(';') });
   try {

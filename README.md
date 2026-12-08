@@ -94,7 +94,7 @@ Glasses mode is built for looking at the phone through a beam splitter, a birdba
 
 ### Voice
 
-Press `V` and the unit speaks new vehicles and pedestrians as they're confirmed: "car, left", "bus, ahead", "pedestrian, right". It won't repeat the same thing within 6 seconds, and a callout that can't be said now is dropped rather than queued. It only uses voices the browser marks as on-device. If there isn't one, it stays silent rather than send the text to a cloud voice.
+Press `V` and the unit speaks new vehicles and pedestrians as they're confirmed: "car, left", "bus, ahead", "pedestrian, right". It won't repeat the same thing within 6 seconds, and a callout that can't be said now is dropped rather than queued. It only uses voices the browser marks as on-device. If there isn't one, it stays silent rather than send the text to a cloud voice. If the picture goes black with nothing bright in it for a second (a glasses frame's shutter closed, a finger over the lens), detection pauses, the boxes clear, and it says "Camera covered"; "Camera clear" when the picture is back. A street at night has lights, so it doesn't count.
 
 Press `L` (or tap **VOICE**) to give it spoken commands. It listens one of two ways, both on the device:
 
@@ -263,7 +263,7 @@ The suite opens the app in headless Chromium with a fake camera. Most tests stub
 
 ## Status
 
-Working, and covered by 60 automated tests (see above). Testing so far has been in headless and desktop Chromium, with fake cameras playing synthetic scenes and a real street photo, at a phone-sized viewport. There, the real YOLO model takes 180–200 ms a pass on single-threaded WebAssembly, and the HUD holds 60 fps because detection runs in a worker. Served with `npm start` (cross-origin isolated, 4 threads) it takes about 87 ms. It has not been run on a real iPhone yet, so the 15+ fps target from the brief is unverified. Check the `DET` figure in the CAM line on the phone.
+Working, and covered by 62 automated tests (see above). Testing so far has been in headless and desktop Chromium, with fake cameras playing synthetic scenes and a real street photo, at a phone-sized viewport. There, the real YOLO model takes 180–200 ms a pass on single-threaded WebAssembly, and the HUD holds 60 fps because detection runs in a worker. Served with `npm start` (cross-origin isolated, 4 threads) it takes about 87 ms. It has not been run on a real iPhone yet, so the 15+ fps target from the brief is unverified. Check the `DET` figure in the CAM line on the phone.
 
 ## Ideas for next
 

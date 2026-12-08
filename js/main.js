@@ -2,7 +2,7 @@ import { CONFIG } from './config.js';
 import { startCamera, startClip, drawVideo, listCameras } from './camera.js';
 import { loadDetector, isOperator } from './detector.js';
 import { FlagStore, buildExport } from './flags.js';
-import { Frame, analyzeScene, boxColour } from './analyze.js';
+import { Frame, analyzeScene, boxColour, isCovered } from './analyze.js';
 import { Tracker } from './tracker.js';
 import { HostId } from './host.js';
 import { Sensors } from './sensors.js';
@@ -32,7 +32,7 @@ voice.on = CONFIG.voice.callouts;
 const cue = CONFIG.voice.cue ? new Cue() : null;
 const listener = new Listener(CONFIG.voice.lang, onVoiceCommand, onListenState);
 
-const state = { interior: false, interiorScore: 0, hoodColour: null, scene: null, mode: 'AUTO' };
+const state = { interior: false, interiorScore: 0, hoodColour: null, scene: null, mode: 'AUTO', covered: false };
 const cues = new Map();
 let detector = null;
 let source = null;
@@ -431,6 +431,25 @@ const clampN = (v, a, b) => Math.min(b, Math.max(a, v));
 const nextFrame = () => new Promise((r) => requestAnimationFrame(r));
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
+// Shutter closed or lens covered: said once ("Camera covered", when callouts
+// are on) after it has looked black for a second, and "Camera clear" after a
+// second of picture again. While covered, detection pauses and the boxes clear.
+let coverChange = null; // when the frame first disagreed with state.covered
+function coverCheck(now) {
+  const dark = isCovered(frame.data);
+  if (dark === state.covered) coverChange = null;
+  else if (coverChange == null) coverChange = now;
+  else if (now - coverChange > 1000) {
+    state.covered = dark;
+    coverChange = null;
+    if (dark) tracker.tracks = [];
+    log(dark ? 'CAMERA COVERED // DETECTION PAUSED' : 'CAMERA CLEAR', dark ? 'bad' : 'ok');
+    toast(dark ? 'CAMERA COVERED' : 'CAMERA CLEAR');
+    if (voice.on) voice.say(dark ? 'Camera covered' : 'Camera clear', { force: true });
+  }
+  return state.covered;
+}
+
 async function detectLoop() {
   let last = performance.now();
   let lastScene = 0;
@@ -445,6 +464,7 @@ async function detectLoop() {
     lastPass = performance.now();
     if (!frame.capture(video)) continue;
     const now = performance.now();
+    if (coverCheck(now)) continue; // shutter closed: nothing to detect
     const turn = { ...sensors.turn }; // where the view pointed when this frame was taken
     // A flag grabs the full-resolution frame here, at the same instant as the
     // detector's copy, so the saved boxes line up with the saved picture.

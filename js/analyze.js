@@ -29,6 +29,23 @@ export class Frame {
   }
 }
 
+// Is the camera covered (shutter closed, a finger or cap over the lens)? Near
+// black everywhere, with nothing bright: a street at night still has lights
+// and lit windows, so it doesn't count. Samples every 7th pixel.
+export function isCovered(data) {
+  if (!data) return false;
+  let sum = 0;
+  let bright = 0;
+  let n = 0;
+  for (let i = 0; i < data.length; i += 28) {
+    const y = 0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2];
+    sum += y;
+    if (y > 48) bright++;
+    n++;
+  }
+  return n > 0 && sum / n < 20 && bright / n < 0.005;
+}
+
 // RGB 0..255 -> [hue 0..360, sat 0..1, val 0..1]
 export function hsv(r, g, b) {
   r /= 255;
