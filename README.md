@@ -75,6 +75,19 @@ Then open `https://192.168.1.23:8080` on the phone. On an iPhone you also have t
 | `L` | Listen for spoken commands on or off (only where speech can be recognised on the device, see below) |
 | `Space` | Pause or play a loaded clip, so you can stop on a mistake and flag it |
 
+### Wearing it (reflector or display glasses)
+
+Glasses mode is built for looking at the phone through a beam splitter, a birdbath or display glasses, with the real world behind it. A starting point for a phone mounted above a beam splitter, with a mirror in front of the camera and a magnifier lens:
+
+```
+?hud&flip=y&camflip=y&hudrect=120,120&hudscale=0.55&detfps=8&voice
+```
+
+- `flip` / `camflip`: undo whatever the reflector and the camera mirror do. If text reads backwards, change `flip`; if the car is drawn upside down, change `camflip`.
+- `hudrect` / `hudscale`: only if a lens shows you just part of the screen. Leave them out for display glasses.
+- `detfps=8` keeps the phone cooler; `voice` speaks new vehicles and pedestrians.
+- Press `C` (keyboard) and line the grid up with the world; it's saved on the device. A Bluetooth presentation clicker flags frames.
+
 ### Voice
 
 Press `V` and the unit speaks new vehicles and pedestrians as they're confirmed: "car, left", "bus, ahead", "pedestrian, right". It won't repeat the same thing within 6 seconds, and a callout that can't be said now is dropped rather than queued. It only uses voices the browser marks as on-device. If there isn't one, it stays silent rather than send the text to a cloud voice.
@@ -188,10 +201,11 @@ The suite opens the app in headless Chromium with a fake camera. Most tests stub
 
 ## Status
 
-This is a working first build. It was tested in desktop Chromium, using a fake camera that played clips made from the reference screenshots, at a phone-sized viewport. Both the street and cabin scenes behaved as expected there. It has not been run on a real iPhone yet, so the 15+ fps target from the brief is unverified. Check the `DET` figure in the CAM line on the phone.
+Working, and covered by 19 automated tests (see above). Testing so far has been in headless and desktop Chromium, with fake cameras playing synthetic scenes and a real street photo, at a phone-sized viewport. There, the real YOLO model takes 180–200 ms a pass on single-threaded WebAssembly, and the HUD holds 60 fps because detection runs in a worker. It has not been run on a real iPhone yet, so the 15+ fps target from the brief is unverified. Check the `DET` figure in the CAM line on the phone.
 
 ## Ideas for next
 
 - Zero-shot make/model labels with a small CLIP-style model (brief step 4, "later").
 - Fine-tune the YOLO model on your flagged frames (correct the boxes in CVAT, train with Ultralytics, export to ONNX the same way as in `models/README.md`).
 - Record the composited HUD and video to a file with `canvas.captureStream()` and `MediaRecorder`, so REC actually records.
+- Voice commands on phones: phone browsers have no on-device speech recognition, so this needs a small keyword-spotting model run in the page (the same ONNX runtime would do), or a thin native wrapper.
