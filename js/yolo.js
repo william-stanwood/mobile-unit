@@ -194,6 +194,10 @@ async function fetchWithProgress(url, onProgress) {
 // ONNX Runtime, so wait for it (up to waitMs) rather than settle for the
 // browser for the whole session. Anything else (404: no --native) falls back
 // at once.
+// Set when ?native was asked for but the helper never answered (main.js says
+// so out loud on a rig with no screen).
+export let nativeMissing = false;
+
 async function probeNative(log, waitMs = 15000) {
   const until = performance.now() + waitMs;
   let said = false;
@@ -211,6 +215,7 @@ async function probeNative(log, waitMs = 15000) {
     await new Promise((r) => setTimeout(r, 500));
   }
   log?.('NATIVE DETECTOR NOT RUNNING // IN-BROWSER', 'bad');
+  nativeMissing = true;
   return null;
 }
 

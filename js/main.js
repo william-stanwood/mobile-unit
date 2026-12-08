@@ -1,6 +1,7 @@
 import { CONFIG } from './config.js';
 import { startCamera, startClip, drawVideo, listCameras } from './camera.js';
 import { loadDetector, isOperator } from './detector.js';
+import { nativeMissing } from './yolo.js';
 import { FlagStore, buildExport } from './flags.js';
 import { Frame, analyzeScene, boxColour, isCovered } from './analyze.js';
 import { Tracker } from './tracker.js';
@@ -159,6 +160,15 @@ const CAM_RETRY_MS = 3000;
 let camDown = false; // the camera went away while live: detection pauses
 let camFaulted = false; // autostart couldn't open it yet
 
+// Says text once the current speech has finished (gives up after 15 s), so a
+// status line doesn't cut off "Mobile unit online". Only with callouts on.
+async function sayWhenQuiet(text) {
+  for (let i = 0; i < 30 && voice.on; i++) {
+    if (voice.say(text, { key: text, gap: 0 })) return;
+    await sleep(500);
+  }
+}
+
 function sayCam(on) {
   // force: cut in over a callout, but only when callouts are on (not muted).
   if (voice.on) voice.say(on ? 'Camera on' : 'Camera off', { force: true });
@@ -227,6 +237,9 @@ async function engage(open) {
   log(`FEED LIVE // ${source.name ? `${camShort(source.name)} // ` : ''}${source.label}`, 'ok');
   keepAwake();
   await detectorReady;
+  // ?native asked for, helper not running: the in-browser detector is several
+  // times slower. The screen says so; with no screen, so do the speakers.
+  if (nativeMissing) sayWhenQuiet('Detector in slow mode');
   await testing; // a self-test still timing the detector
 
   document.body.classList.add('live');

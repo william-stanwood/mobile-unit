@@ -300,6 +300,28 @@ test('shutter: dark but with lights (a street at night) is not "covered"', async
   assert.equal(isCovered(null), false);
 });
 
+test('?native with no helper running: "Detector in slow mode" is spoken once, after "online"; not without ?native', async () => {
+  for (const query of ['voice&native', 'voice']) {
+    // The YOLO path (stub runtime) is the one that tries the native helper.
+    const app = await openApp({ yolo: 'stub', query, init: stubSpeech });
+    try {
+      await app.engage();
+      await app.page.waitForSelector('body.live', { timeout: 60000 });
+      await app.page.waitForTimeout(600);
+      const said = await app.page.evaluate(() => SPOKEN.map((u) => u.text).filter((t) => /online|slow mode/.test(t)));
+      if (query === 'voice') assert.deepEqual(said, ['Mobile unit online']);
+      else {
+        assert.deepEqual(said, ['Mobile unit online', 'Detector in slow mode']);
+        assert.match(await app.page.textContent('#boot-log'), /NATIVE DETECTOR NOT RUNNING/);
+      }
+      // The probe's GET /detect answers 404 here (no helper): expected.
+      assert.deepEqual(app.errors.filter((e) => !/status of 404/.test(e) || query === 'voice'), []);
+    } finally {
+      await app.close();
+    }
+  }
+});
+
 test('voice: no on-device voice means silence; server-only recognition is never started, training is offered', async () => {
   const app = await openApp({ init: [stubSpeech.toString(), 'stubSpeech({ localVoice: false, recognition: "cloud-only" })'].join(';') });
   try {
