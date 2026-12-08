@@ -71,6 +71,7 @@ export class Hud {
     // by dx, dy (fractions of the screen). See calibrate keys in main.js.
     this.calib = { zoom: 1, dx: 0, dy: 0 };
     this.calibrating = false;
+    this.calibTouch = false; // started by touch: show touch instructions
     this.listening = false; // draws the MIC light
     this.glass = false; // glasses mode: brighter keys, no dark card fills
     this.rect = null; // glasses mode: {x?, y?, w, h} patch to draw in (see config hudrect)
@@ -474,11 +475,12 @@ export class Hud {
     ctx.textBaseline = 'top';
     const { zoom, dx, dy } = this.calib;
     const narrow = this.W < 260;
+    const t = this.calibTouch;
     const lines = narrow
-      ? ['CALIBRATE', 'ARROWS MOVE', '+/- SIZE', '0 RESET  C DONE', `Z ${zoom.toFixed(2)}`, `X ${dx.toFixed(2)} Y ${dy.toFixed(2)}`]
+      ? ['CALIBRATE', t ? 'DRAG MOVE' : 'ARROWS MOVE', t ? 'PINCH SIZE' : '+/- SIZE', t ? 'DBL-TAP DONE' : '0 RESET  C DONE', `Z ${zoom.toFixed(2)}`, `X ${dx.toFixed(2)} Y ${dy.toFixed(2)}`]
       : [
           'CALIBRATE // LINE THE GRID UP WITH THE WORLD',
-          'ARROWS MOVE  +/- SIZE  0 RESET  C DONE',
+          t ? 'DRAG MOVE  PINCH SIZE  DOUBLE-TAP DONE' : 'ARROWS MOVE  +/- SIZE  0 RESET  C DONE',
           `ZOOM ${zoom.toFixed(2)}  DX ${dx.toFixed(2)}  DY ${dy.toFixed(2)}`,
         ];
     lines.forEach((l, i) => ctx.fillText(l, narrow ? 4 : 8, this.safeTop + (narrow ? 4 : 8) + i * 12));

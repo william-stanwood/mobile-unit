@@ -222,6 +222,61 @@ test('lens patch (?hud&hudrect=160,160&hudscale=0.6): HUD drawn only inside the 
   }
 });
 
+test('touch calibration in glasses mode: hold to start, drag moves, pinch resizes, double-tap saves', async () => {
+  const app = await openApp({ query: 'hud' });
+  try {
+    await app.engage();
+    const r = await app.page.evaluate(async () => {
+      const stage = document.querySelector('#stage');
+      const ev = (type, id, x, y) =>
+        stage.dispatchEvent(new PointerEvent(type, { pointerId: id, clientX: x, clientY: y, bubbles: true, pointerType: 'touch', isPrimary: id === 1 }));
+      const wait = (ms) => new Promise((res) => setTimeout(res, ms));
+      const out = {};
+      // Hold still for 0.8 s.
+      ev('pointerdown', 1, 200, 400);
+      await wait(800);
+      ev('pointerup', 1, 200, 400);
+      out.started = MU.hud.calibrating && MU.hud.calibTouch;
+      // Drag 39 px right (a tenth of the 390 px screen) and 84 px down.
+      ev('pointerdown', 1, 195, 400);
+      ev('pointermove', 1, 215, 440);
+      ev('pointermove', 1, 234, 484);
+      ev('pointerup', 1, 234, 484);
+      out.afterDrag = { ...MU.hud.calib };
+      // Pinch: fingers 100 px apart, then 200.
+      ev('pointerdown', 1, 150, 400);
+      ev('pointerdown', 2, 250, 400);
+      ev('pointermove', 2, 350, 400);
+      ev('pointerup', 2, 350, 400);
+      ev('pointerup', 1, 150, 400);
+      out.afterPinch = { ...MU.hud.calib };
+      out.still = MU.hud.calibrating;
+      await wait(400);
+      // Double-tap.
+      ev('pointerdown', 1, 200, 400);
+      ev('pointerup', 1, 200, 400);
+      await wait(100);
+      ev('pointerdown', 1, 200, 400);
+      ev('pointerup', 1, 200, 400);
+      out.ended = !MU.hud.calibrating;
+      out.saved = localStorage.getItem('mu-calib');
+      out.mode = MU.state.mode;
+      return out;
+    });
+    assert.ok(r.started, 'a 0.8 s hold starts calibration');
+    assert.ok(Math.abs(r.afterDrag.dx - 0.1) < 0.002 && Math.abs(r.afterDrag.dy - 0.1) < 0.002, `drag moved ${JSON.stringify(r.afterDrag)}`);
+    assert.equal(r.afterDrag.zoom, 1);
+    assert.ok(Math.abs(r.afterPinch.zoom - 2) < 0.01, `pinch zoom ${r.afterPinch.zoom}`);
+    assert.ok(r.still, 'still calibrating after drag and pinch');
+    assert.ok(r.ended, 'double-tap ends calibration');
+    assert.equal(r.saved, '2.000,0.100,0.100');
+    assert.equal(r.mode, 'AUTO', 'the double-tap did not also cycle the scene mode');
+    assert.deepEqual(app.errors, []);
+  } finally {
+    await app.close();
+  }
+});
+
 test('crowded lens patch: cards stay apart and off the centre core, shrinking to a title line when needed', async () => {
   const dets = [
     { class: 'person', score: 0.82, box: [0.3, 0.38, 0.06, 0.18] },

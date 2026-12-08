@@ -70,6 +70,7 @@ Then open `https://192.168.1.23:8080` on the phone. On an iPhone you also have t
 | `G` | Toggle glasses mode |
 | `T` | Switch between the HOLO and MOBILE UNIT styles |
 | `C` | In glasses mode: calibrate. A grid shows where the camera's picture lands; move it with the arrows (Shift for bigger steps), resize with `+`/`-`, `0` resets, `C` saves |
+| Hold the screen | In glasses mode, on a phone with no keyboard: calibrate by touch. Drag moves the grid, pinch resizes it, double-tap saves. Works while display glasses mirror the phone. |
 | `PageDown` / `PageUp` | Flag (what a Bluetooth presentation clicker sends) |
 | `V` | Spoken callouts on or off ("car, left", "pedestrian, ahead"), remembered on the device |
 | `L` | Listen for spoken commands on or off (see Voice below) |
@@ -218,11 +219,11 @@ npx playwright install chromium   # once
 npm test
 ```
 
-The suite opens the app in headless Chromium with a fake camera. Most tests stub the detector so results are repeatable: COCO-SSD tests feed boxes through a fake TensorFlow.js, and YOLO tests feed a fake model output through a fake ONNX Runtime. One test runs the real YOLO model on [`tests/fixtures/street.jpg`](tests/fixtures/) and checks that it finds a vehicle and people. It covers boot, the status bar, the operator rule, recent reads, flag/export, plate masking, the detector fallback, mode switching, glasses mode with calibration and the lens patch, offline start (the real detector boots from the service worker's cache with the server and CDN gone), and voice: the speech APIs are stubbed so the tests can check that only an on-device voice speaks and that server-only recognition is never started. The trainable spotter is tested on synthetic speech (`tests/fixtures/voice`, made with espeak-ng): held-out recordings, some in traffic-like noise, must all be recognised and other words ignored, and one test trains it in the app through a fake microphone and then flags a frame by voice.
+The suite opens the app in headless Chromium with a fake camera. Most tests stub the detector so results are repeatable: COCO-SSD tests feed boxes through a fake TensorFlow.js, and YOLO tests feed a fake model output through a fake ONNX Runtime. One test runs the real YOLO model on [`tests/fixtures/street.jpg`](tests/fixtures/) and checks that it finds a vehicle and people. It covers boot, the status bar, the operator rule, recent reads, flag/export, plate masking, the detector fallback, mode switching, glasses mode with calibration (keys and touch) and the lens patch, offline start (the real detector boots from the service worker's cache with the server and CDN gone), and voice: the speech APIs are stubbed so the tests can check that only an on-device voice speaks and that server-only recognition is never started. The trainable spotter is tested on synthetic speech (`tests/fixtures/voice`, made with espeak-ng): held-out recordings, some in traffic-like noise, must all be recognised and other words ignored, and one test trains it in the app through a fake microphone and then flags a frame by voice.
 
 ## Status
 
-Working, and covered by 27 automated tests (see above). Testing so far has been in headless and desktop Chromium, with fake cameras playing synthetic scenes and a real street photo, at a phone-sized viewport. There, the real YOLO model takes 180–200 ms a pass on single-threaded WebAssembly, and the HUD holds 60 fps because detection runs in a worker. It has not been run on a real iPhone yet, so the 15+ fps target from the brief is unverified. Check the `DET` figure in the CAM line on the phone.
+Working, and covered by 28 automated tests (see above). Testing so far has been in headless and desktop Chromium, with fake cameras playing synthetic scenes and a real street photo, at a phone-sized viewport. There, the real YOLO model takes 180–200 ms a pass on single-threaded WebAssembly, and the HUD holds 60 fps because detection runs in a worker. It has not been run on a real iPhone yet, so the 15+ fps target from the brief is unverified. Check the `DET` figure in the CAM line on the phone.
 
 ## Ideas for next
 

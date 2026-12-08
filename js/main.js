@@ -114,6 +114,7 @@ const MODES = ['AUTO', 'CABIN', 'STREET'];
 let lastTap = 0;
 $('#stage').addEventListener('pointerup', (e) => {
   if (!engaged || e.target.closest('#bottom, #topbar, #actions')) return;
+  if (hud.calibrating || touch.calibEnded > e.timeStamp - 400) return;
   if (e.timeStamp - lastTap < 350) {
     state.mode = MODES[(MODES.indexOf(state.mode) + 1) % MODES.length];
     lastTap = 0;
@@ -168,11 +169,8 @@ function calibKey(e) {
   const c = hud.calib;
   const step = e.shiftKey ? 0.05 : 0.01;
   const k = e.key;
-  if (k === 'c' || k === 'C' || k === 'Escape') {
-    hud.calibrating = false;
-    localStorage.setItem('mu-calib', [c.zoom, c.dx, c.dy].map((v) => v.toFixed(3)).join(','));
-    toast('CALIBRATION SAVED');
-  } else if (k === 'ArrowLeft') c.dx -= step;
+  if (k === 'c' || k === 'C' || k === 'Escape') endCalib();
+  else if (k === 'ArrowLeft') c.dx -= step;
   else if (k === 'ArrowRight') c.dx += step;
   else if (k === 'ArrowUp') c.dy -= step;
   else if (k === 'ArrowDown') c.dy += step;
@@ -183,6 +181,78 @@ function calibKey(e) {
   e.preventDefault();
   return true;
 }
+
+function startCalib(touch = false) {
+  if (!hud.glass) return;
+  hud.calibrating = true;
+  hud.calibTouch = touch;
+  document.body.classList.add('calibrating');
+}
+
+function endCalib() {
+  const c = hud.calib;
+  hud.calibrating = false;
+  document.body.classList.remove('calibrating');
+  localStorage.setItem('mu-calib', [c.zoom, c.dx, c.dy].map((v) => v.toFixed(3)).join(','));
+  toast('CALIBRATION SAVED');
+}
+
+// Touch calibration, for a phone with no keyboard (display glasses mirror its
+// screen): in glasses mode, press and hold the screen to start; drag to move
+// the grid, pinch to resize, double-tap to save.
+const touch = { pts: new Map(), hold: 0, lastTap: 0, moved: false, calibEnded: -1e9 };
+const onStage = (e) => !e.target.closest('#bottom, #topbar, #actions, #boot');
+$('#stage').addEventListener('pointerdown', (e) => {
+  if (!engaged || !hud.glass || !onStage(e)) return;
+  touch.pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  touch.moved = false;
+  if (!hud.calibrating && touch.pts.size === 1) {
+    clearTimeout(touch.hold);
+    touch.hold = setTimeout(() => {
+      if (touch.moved || touch.pts.size !== 1) return;
+      startCalib(true);
+      touch.moved = true; // lifting this finger isn't a tap
+      touch.lastTap = 0;
+      toast('CALIBRATE // DRAG, PINCH, DOUBLE-TAP TO SAVE', 2500);
+    }, 700);
+  }
+});
+$('#stage').addEventListener('pointermove', (e) => {
+  const p = touch.pts.get(e.pointerId);
+  if (!p) return;
+  const dxPx = e.clientX - p.x;
+  const dyPx = e.clientY - p.y;
+  if (Math.hypot(dxPx, dyPx) > 8) touch.moved = true;
+  if (hud.calibrating) {
+    const c = hud.calib;
+    if (touch.pts.size === 1) {
+      // The picture follows the finger on the phone's own screen, mirrored or not.
+      const sx = CONFIG.display.flip.includes('x') ? -1 : 1;
+      const sy = CONFIG.display.flip.includes('y') ? -1 : 1;
+      c.dx += (sx * dxPx) / innerWidth;
+      c.dy += (sy * dyPx) / innerHeight;
+    } else if (touch.pts.size === 2) {
+      const [a, b] = [...touch.pts.entries()].map(([id, q]) => (id === e.pointerId ? { x: e.clientX, y: e.clientY } : q));
+      const [a0, b0] = [...touch.pts.values()];
+      const d0 = Math.hypot(a0.x - b0.x, a0.y - b0.y);
+      const d1 = Math.hypot(a.x - b.x, a.y - b.y);
+      if (d0 > 20) c.zoom = clampN(c.zoom * (d1 / d0), 0.3, 3);
+    }
+  }
+  touch.pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+});
+const liftTouch = (e) => {
+  if (!touch.pts.delete(e.pointerId)) return;
+  clearTimeout(touch.hold);
+  if (!hud.calibrating || touch.moved || touch.pts.size || e.type !== 'pointerup') return;
+  if (e.timeStamp - touch.lastTap < 350) {
+    touch.lastTap = 0;
+    touch.calibEnded = e.timeStamp;
+    endCalib();
+  } else touch.lastTap = e.timeStamp;
+};
+for (const ev of ['pointerup', 'pointercancel']) $('#stage').addEventListener(ev, liftTouch);
+const clampN = (v, a, b) => Math.min(b, Math.max(a, v));
 
 // ---------------------------------------------------------------- detection
 
@@ -311,10 +381,7 @@ $('#voice').addEventListener('contextmenu', (e) => e.preventDefault());
 addEventListener('keydown', (e) => {
   if (!engaged || e.target.closest?.('input, textarea')) return;
   if (hud.calibrating) return void calibKey(e);
-  if ((e.key === 'c' || e.key === 'C') && hud.glass) {
-    hud.calibrating = true;
-    return;
-  }
+  if ((e.key === 'c' || e.key === 'C') && hud.glass) return startCalib(false);
   // F, or the forward/back buttons of a Bluetooth presentation clicker
   // (they send PageDown / PageUp), flag the frame.
   if (e.key === 'f' || e.key === 'F' || e.key === 'PageDown' || e.key === 'PageUp') requestFlag();
@@ -532,7 +599,7 @@ function onVoiceCommand(cmd) {
   else if (cmd === 'unmute') setVoice(true);
   else if (cmd === 'glasses') setGlasses(!document.body.classList.contains('glasses'));
   else if (cmd === 'theme') toggleTheme();
-  else if (cmd === 'calibrate' && hud.glass) hud.calibrating = true;
+  else if (cmd === 'calibrate' && hud.glass) startCalib(false);
   else if (cmd === 'stop') listener.stop();
 }
 

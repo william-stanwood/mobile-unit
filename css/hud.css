@@ -327,6 +327,9 @@ body.glasses #topbar {
 }
 body.glasses .tb-title { font-size: 14px; }
 body.glasses .k { color: #bdbdbd; }
+/* Glasses mode: drags and pinches on the screen go to the app (touch
+   calibration), not to the browser. */
+body.glasses #stage { touch-action: none; -webkit-touch-callout: none; }
 /* ?hudrect: only the lens patch is visible, so the bars go too. */
 body.glasses.hudrect #topbar,
 body.glasses.patchgrid #topbar { display: none; }
