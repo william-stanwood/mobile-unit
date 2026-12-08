@@ -515,3 +515,17 @@ test('SELF-TEST lists what this browser can do, then ENGAGE still counts the gyr
     await app.close();
   }
 });
+
+test('ENGAGE pressed while SELF-TEST runs: both finish, no errors', async () => {
+  const app = await openApp({ init: () => Object.defineProperty(window, 'SpeechRecognition', { value: undefined, configurable: true }) });
+  try {
+    await app.page.waitForFunction(() => document.querySelector('#boot-log').textContent.includes('DETECTOR ONLINE'));
+    await app.page.click('#selftest');
+    await app.engage();
+    await app.page.waitForFunction(() => document.querySelector('#boot-log').textContent.includes('SELF-TEST DONE'), null, { timeout: 15000 });
+    await app.page.waitForFunction(() => /DET \d+FPS/.test(document.querySelector('#tb-cam').textContent), null, { timeout: 10000 });
+    assert.deepEqual(app.errors, []);
+  } finally {
+    await app.close();
+  }
+});

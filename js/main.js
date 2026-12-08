@@ -114,20 +114,21 @@ $('#camera').addEventListener('click', async () => {
   log(`CAMERA ${camChoice ? `${cams.indexOf(camChoice) + 1} OF ${cams.length} // ${camShort(camChoice.label)}` : '// REAR (AUTO)'}`);
 });
 // SELF-TEST: what this device can do, listed in the boot log.
-let testing = false;
-$('#selftest').addEventListener('click', async () => {
+let testing = null; // the running self-test; ENGAGE waits for it so the detector isn't run twice at once
+$('#selftest').addEventListener('click', () => {
   if (testing) return;
-  testing = true;
-  sensors.requestOrientation(); // in the tap, for the gyro check
+  testing = runSelfTest().finally(() => (testing = null));
+});
+async function runSelfTest() {
+  const asked = sensors.requestOrientation(); // in the tap, for the gyro check
   log('SELF-TEST // RUNNING...');
   await detectorReady;
-  const res = await selfTest({ detector, listener, sensors });
+  const res = await selfTest({ detector, listener, sensors, asked });
   for (const [label, value, cls] of res) log(`${label} // ${value}`, cls);
   const bad = res.filter((r) => r[2] === 'bad').length;
   log(`SELF-TEST DONE // ${bad ? `${bad} PROBLEM${bad > 1 ? 'S' : ''}` : 'READY'}`, bad ? 'bad' : 'ok');
   $('#boot-log').lastElementChild.scrollIntoView({ block: 'nearest' });
-  testing = false;
-});
+}
 $('#clip').addEventListener('change', (e) => {
   const f = e.target.files[0];
   if (f) engage(() => startClip(video, f));
@@ -160,6 +161,7 @@ async function engage(open) {
   log(`FEED LIVE // ${source.name ? `${camShort(source.name)} // ` : ''}${source.label}`, 'ok');
   keepAwake();
   await detectorReady;
+  await testing; // a self-test still timing the detector
 
   document.body.classList.add('live');
   measureSafe();

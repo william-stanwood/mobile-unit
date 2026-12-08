@@ -24,7 +24,8 @@ async function timeDetector(detector, n = 5) {
 }
 
 // Each result: [label, value, 'ok' | 'bad' | ''] ('' = fine either way, for information).
-export async function selfTest({ detector, listener, sensors }) {
+// asked: the promise from sensors.requestOrientation() (iOS shows a prompt).
+export async function selfTest({ detector, listener, sensors, asked }) {
   const out = [];
   const add = (label, value, cls = '') => out.push([label, value, cls]);
 
@@ -43,6 +44,8 @@ export async function selfTest({ detector, listener, sensors }) {
 
   // Motion and compass: listen for a moment (the tap that started this also
   // asked for permission where the browser needs it).
+  // Wait for the motion-access prompt to be answered first (iOS), up to 10 s.
+  await Promise.race([asked, wait(10000)]);
   let gyro = false;
   const onMotion = (e) => (gyro ||= e.rotationRate && e.rotationRate.alpha != null);
   addEventListener('devicemotion', onMotion);
