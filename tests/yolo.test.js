@@ -1,0 +1,150 @@
+// Tests for the YOLOv8n Open Images detector: the output decoder on its own,
+// the whole app with a fake runtime, the real model on a real photo, and the
+// fallback to COCO-SSD.
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const { openApp } = require('./helpers');
+
+// Open Images class indices (models/oiv7-classes.json).
+const CLS = { car: 90, vehicle: 567, plate: 568, hand: 267, face: 264, man: 322, tree: 553 };
+
+// Build a model output [4 + 601][anchors] from boxes in input pixels.
+function fakeOutput(boxes, size = 320) {
+  const A = boxes.length;
+  const out = new Float32Array(605 * A);
+  boxes.forEach((b, a) => {
+    const [x, y, w, h] = b.box.map((v) => v * size);
+    out[a] = x + w / 2;
+    out[A + a] = y + h / 2;
+    out[2 * A + a] = w;
+    out[3 * A + a] = h;
+    out[(4 + b.cls) * A + a] = b.score;
+  });
+  return { out, A };
+}
+
+test('decoder: specific beats generic, faces ignored, plates kept, stray hands dropped', async () => {
+  const { decode, OIV7_MAP } = await import('../js/yolo.js');
+  const names = require('../models/oiv7-classes.json');
+  const classes = Object.entries(names)
+    .filter(([, l]) => OIV7_MAP[l])
+    .map(([i, label]) => ({ index: Number(i), label, ...OIV7_MAP[label] }));
+  const { out, A } = fakeOutput([
+    { cls: CLS.vehicle, score: 0.7, box: [0.1, 0.4, 0.4, 0.2] }, // generic, same car
+    { cls: CLS.car, score: 0.65, box: [0.1, 0.41, 0.4, 0.2] },
+    { cls: CLS.plate, score: 0.5, box: [0.25, 0.55, 0.06, 0.03] },
+    { cls: CLS.face, score: 0.9, box: [0.7, 0.2, 0.05, 0.05] },
+    { cls: CLS.man, score: 0.8, box: [0.6, 0.15, 0.15, 0.5] },
+    { cls: CLS.hand, score: 0.6, box: [0.62, 0.4, 0.03, 0.03] }, // inside the pedestrian
+    { cls: CLS.hand, score: 0.7, box: [0.7, 0.75, 0.3, 0.25] }, // big, at the edge: ours
+  ]);
+  const lb = { size: 320, scale: 1, padX: 0, padY: 0, w: 320, h: 320 };
+  const dets = decode(out, A, classes, lb, 0.3, 12);
+  const got = dets.map((d) => `${d.kind}:${d.short}`).sort();
+  assert.deepEqual(got, ['op:OPERATOR', 'ped:PED', 'plate:PLATE', 'veh:CAR']);
+  const ped = dets.find((d) => d.kind === 'ped');
+  assert.equal(ped.cls, 'PEDESTRIAN'); // "Man" is never shown
+});
+
+test('YOLO path: plates are masked on the HUD and in thumbnails; hands and trees mapped', async () => {
+  const app = await openApp({
+    yolo: 'stub',
+    yoloDets: [
+      { cls: CLS.car, score: 0.85, box: [0.05, 0.45, 0.5, 0.2] },
+      { cls: CLS.plate, score: 0.6, box: [0.22, 0.56, 0.12, 0.05] },
+      { cls: CLS.hand, score: 0.8, box: [0.65, 0.6, 0.35, 0.4] },
+      { cls: CLS.tree, score: 0.7, box: [0.6, 0.0, 0.3, 0.35] },
+    ],
+  });
+  try {
+    await app.page.waitForFunction(() => document.querySelector('#boot-log').textContent.includes('YOLOV8N-OIV7'));
+    await app.engage();
+    await app.page.waitForSelector('#reads img', { timeout: 20000 });
+    await app.page.waitForFunction(() => MU.tracker.tracks.filter((t) => t.id != null).length >= 3);
+
+    const kinds = await app.page.evaluate(() => MU.tracker.tracks.filter((t) => t.id != null).map((t) => t.kind).sort());
+    assert.deepEqual(kinds, ['bio', 'op', 'veh']);
+    assert.equal(await app.page.evaluate(() => MU.plates.list.length), 1);
+    assert.ok(await app.page.evaluate(() => MU.tracker.tracks.some((t) => t.kind === 'veh' && t.plateSeen)));
+    await app.page.waitForFunction(() => document.querySelector('#c-plates').textContent === '01');
+    assert.notEqual(await app.page.textContent('#c-nature'), '00');
+
+    // The thumbnail in RECENT READS has a black block where the plate is.
+    const dark = await app.page.evaluate(async () => {
+      const img = document.querySelector('#reads img');
+      await img.decode();
+      const c = document.createElement('canvas');
+      c.width = img.naturalWidth;
+      c.height = img.naturalHeight;
+      const ctx = c.getContext('2d');
+      ctx.drawImage(img, 0, 0);
+      // Find the plate's centre inside the crop the thumbnail shows.
+      const p = MU.plates.list[0].box;
+      const t = MU.tracker.tracks.find((x) => x.kind === 'veh');
+      // The crop is centred on the car, so sample around the plate's offset from the car centre.
+      const v = document.querySelector('#feed');
+      const ar = c.width / c.height;
+      let w = t.box[2] * v.videoWidth * 1.1;
+      let h = t.box[3] * v.videoHeight * 1.1;
+      if (w / h > ar) h = w / ar;
+      else w = h * ar;
+      const cx = (t.box[0] + t.box[2] / 2) * v.videoWidth;
+      const cy = (t.box[1] + t.box[3] / 2) * v.videoHeight;
+      const x0 = Math.max(0, Math.min(cx - w / 2, v.videoWidth - w));
+      const y0 = Math.max(0, Math.min(cy - h / 2, v.videoHeight - h));
+      const px = (((p[0] + p[2] / 2) * v.videoWidth - x0) / w) * c.width;
+      const py = (((p[1] + p[3] / 2) * v.videoHeight - y0) / h) * c.height;
+      const d = ctx.getImageData(Math.round(px) - 1, Math.round(py) - 1, 3, 3).data;
+      let max = 0;
+      for (let i = 0; i < d.length; i += 4) max = Math.max(max, d[i], d[i + 1], d[i + 2]);
+      return max;
+    });
+    assert.ok(dark < 40, `plate area in thumbnail should be black, brightest pixel was ${dark}`);
+    assert.deepEqual(app.errors, []);
+  } finally {
+    await app.close();
+  }
+});
+
+test('real model finds the bus and the people in a street photo', async () => {
+  const app = await openApp({ yolo: 'real', query: 'nogpu' });
+  try {
+    await app.page.waitForFunction(() => document.querySelector('#boot-log').textContent.includes('DETECTOR ONLINE'), null, {
+      timeout: 90000,
+    });
+    assert.match(await app.page.textContent('#boot-log'), /YOLOV8N-OIV7 \/\/ WASM/);
+    const dets = await app.page.evaluate(async () => {
+      const img = new Image();
+      img.src = 'tests/fixtures/street.jpg';
+      await img.decode();
+      const c = document.createElement('canvas');
+      c.width = 416;
+      c.height = Math.round((416 * img.naturalHeight) / img.naturalWidth);
+      c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+      const t0 = performance.now();
+      for (let i = 0; i < 3; i++) await MU.detector.detect(c, 12, 0.25);
+      const ms = (performance.now() - t0) / 3;
+      return { ms, dets: await MU.detector.detect(c, 12, 0.25) };
+    });
+    console.log(`# real model, WebAssembly, 1 thread: ${Math.round(dets.ms)} ms per frame`);
+    const labels = JSON.stringify(dets.dets.map((d) => d.label));
+    assert.ok(dets.dets.some((d) => d.kind === 'veh'), `no vehicle in ${labels}`);
+    assert.ok(dets.dets.some((d) => d.kind === 'ped'), `no people in ${labels}`);
+    for (const d of dets.dets) for (const v of d.box) assert.ok(v >= 0 && v <= 1);
+    assert.deepEqual(app.errors, []);
+  } finally {
+    await app.close();
+  }
+});
+
+test('if ONNX Runtime cannot load, the app falls back to COCO-SSD', async () => {
+  const app = await openApp({ yolo: 'block' });
+  try {
+    await app.page.waitForFunction(() => document.querySelector('#boot-log').textContent.includes('DETECTOR ONLINE'));
+    const log = await app.page.textContent('#boot-log');
+    assert.match(log, /YOLO OFFLINE/);
+    assert.match(log, /DETECTOR ONLINE \/\/ COCO-SSD/);
+  } finally {
+    await app.close();
+  }
+});

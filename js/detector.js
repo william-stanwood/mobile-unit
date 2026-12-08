@@ -1,5 +1,38 @@
-// On-device object detection with TensorFlow.js + COCO-SSD.
-// The libraries come from <script> tags in index.html; frames never leave the phone.
+// On-device object detection. YOLOv8n Open Images (js/yolo.js) by default;
+// TensorFlow.js + COCO-SSD as the fallback, or with ?model=coco.
+// Frames never leave the phone.
+
+import { loadYolo } from './yolo.js';
+
+const TF_URL = 'https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.22.0/dist/tf.min.js';
+const COCO_URL = 'https://cdn.jsdelivr.net/npm/@tensorflow-models/coco-ssd@2.2.3/dist/coco-ssd.min.js';
+
+function script(src) {
+  return new Promise((resolve, reject) => {
+    const s = document.createElement('script');
+    s.src = src;
+    s.onload = resolve;
+    s.onerror = () => reject(new Error('DETECTOR LIBRARIES DID NOT LOAD'));
+    document.head.append(s);
+  });
+}
+
+// cfg: CONFIG.detector. log: boot-log writer.
+export async function loadDetector(cfg, log) {
+  if (cfg.model !== 'coco') {
+    try {
+      log?.('LOADING DETECTOR // YOLOV8N OPEN IMAGES...');
+      return await loadYolo(cfg.yolo, log);
+    } catch (e) {
+      console.warn(e);
+      log?.(`YOLO OFFLINE // ${String(e.message || e).toUpperCase().slice(0, 60)}`, 'bad');
+    }
+  }
+  log?.('LOADING DETECTOR // COCO-SSD...');
+  await script(TF_URL);
+  await script(COCO_URL);
+  return loadCoco(cfg.base);
+}
 
 // COCO classes we care about, and how the HUD names them.
 const CLASS_MAP = {
@@ -36,7 +69,7 @@ export function isOperator(box, aspect, o) {
   return area >= o.area || (edge && area >= o.edgeArea);
 }
 
-export async function loadDetector(base) {
+async function loadCoco(base) {
   const tf = window.tf;
   const cocoSsd = window.cocoSsd;
   if (!tf || !cocoSsd) throw new Error('DETECTOR LIBRARIES DID NOT LOAD');
@@ -55,6 +88,7 @@ export async function loadDetector(base) {
   await model.detect(warm);
 
   return {
+    name: 'COCO-SSD',
     backend: tf.getBackend().toUpperCase(),
     // source: a canvas. Returns boxes normalised to 0..1 of the source size.
     async detect(source, maxBoxes, minScore) {
@@ -66,7 +100,7 @@ export async function loadDetector(base) {
         const m = CLASS_MAP[p.class];
         if (!m) continue;
         const [x, y, bw, bh] = p.bbox;
-        out.push({ ...m, coco: p.class, score: p.score, box: [x / w, y / h, bw / w, bh / h] });
+        out.push({ ...m, label: p.class, score: p.score, box: [x / w, y / h, bw / w, bh / h] });
       }
       return out;
     },

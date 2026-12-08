@@ -9,6 +9,7 @@ import { Sensors } from './sensors.js';
 import { sunPosition, msUntilSunset, compass } from './sun.js';
 import { Hud } from './hud.js';
 import { Panels } from './panels.js';
+import { Plates, maskPlates } from './plates.js';
 
 const $ = (s) => document.querySelector(s);
 const RAD = Math.PI / 180;
@@ -21,6 +22,7 @@ const sensors = new Sensors(CONFIG);
 const panels = new Panels(CONFIG);
 const hud = new Hud($('#hud'), video);
 const tracker = new Tracker(CONFIG, onConfirm);
+const plates = new Plates();
 
 const state = { interior: false, interiorScore: 0, hoodColour: null, scene: null, mode: 'AUTO' };
 const cues = new Map();
@@ -31,7 +33,7 @@ let sun = null;
 let sunset = { at: null, checked: 0 };
 
 // ?debug exposes internals in the console as window.MU
-if (new URLSearchParams(location.search).has('debug')) window.MU = { state, tracker, host, cues, sensors };
+if (new URLSearchParams(location.search).has('debug')) window.MU = { state, plates, get detector() { return detector; }, tracker, host, cues, sensors };
 
 // ---------------------------------------------------------------- boot
 
@@ -44,11 +46,10 @@ function log(msg, cls = '') {
 
 log(`MOBILE UNIT ${CONFIG.unitId} // BOOT`);
 if (!isSecureContext) log('WARNING // PAGE IS NOT HTTPS - CAMERA WILL BE BLOCKED', 'bad');
-log('LOADING DETECTOR // COCO-SSD...');
-const detectorReady = loadDetector(CONFIG.detector.base)
+const detectorReady = loadDetector(CONFIG.detector, log)
   .then((d) => {
     detector = d;
-    log(`DETECTOR ONLINE // ${d.backend}`, 'ok');
+    log(`DETECTOR ONLINE // ${d.name} // ${d.backend}`, 'ok');
   })
   .catch((e) => {
     console.warn(e);
@@ -148,11 +149,15 @@ async function detectLoop() {
         if (d.kind === 'veh') d.colour = boxColour(frame, d.box);
       }
       if (grab) saveFlag(grab, dets);
+      // Plates are masked, never tracked or read.
+      plates.update(dets.filter((d) => d.kind === 'plate'), now);
+      dets = dets.filter((d) => d.kind !== 'plate');
       const t = performance.now();
       const gap = Math.max(1, t - last);
       last = t;
       detInterval = detInterval ? detInterval * 0.9 + gap * 0.1 : gap;
       tracker.update(dets, now, detInterval);
+      for (const tr of tracker.tracks) if (tr.kind === 'veh' && plates.within(tr.box)) tr.plateSeen = now;
     } else {
       if (grab) saveFlag(grab, []);
       await sleep(150); // scene cues only, no need to spin
@@ -218,10 +223,12 @@ function grabFrame() {
   };
 }
 
-const HUD_NAMES = { op: 'OPERATOR', ped: 'PEDESTRIAN' };
+const HUD_NAMES = { op: 'OPERATOR', ped: 'PEDESTRIAN', plate: 'PLATE // MASKED' };
 
 async function saveFlag(grab, dets) {
   const { canvas: c } = grab;
+  // Plates are masked in the saved picture too; their boxes stay in the labels.
+  maskPlates(c.getContext('2d'), [...dets.filter((d) => d.kind === 'plate').map((d) => d.box), ...plates.list.map((p) => p.box)]);
   const jpeg = await new Promise((r) => c.toBlob(r, 'image/jpeg', 0.9));
   try {
     await flags.add({
@@ -234,7 +241,7 @@ async function saveFlag(grab, dets) {
       clipTime: grab.clipTime,
       scene: { mode: state.mode, interior: state.interior },
       dets: dets.map((d) => ({
-        coco: d.coco,
+        model: d.label,
         hud: HUD_NAMES[d.kind] || d.short,
         score: Math.round(d.score * 1000) / 1000,
         bbox: [d.box[0] * c.width, d.box[1] * c.height, d.box[2] * c.width, d.box[3] * c.height].map(
@@ -344,7 +351,9 @@ function thumbnail(box) {
   if (h > vh) { h = vh; w = h * ar; }
   const x = clamp(cx - w / 2, 0, vw - w);
   const y = clamp(cy - h / 2, 0, vh - h);
-  thumbCanvas.getContext('2d').drawImage(video, x, y, w, h, 0, 0, thumbCanvas.width, thumbCanvas.height);
+  const tc = thumbCanvas.getContext('2d');
+  tc.drawImage(video, x, y, w, h, 0, 0, thumbCanvas.width, thumbCanvas.height);
+  maskPlates(tc, plates.list.map((p) => p.box), { x: x / vw, y: y / vh, w: w / vw, h: h / vh });
   return thumbCanvas.toDataURL('image/jpeg', 0.72);
 }
 
@@ -571,6 +580,6 @@ function render(now) {
     }
   }
 
-  hud.draw({ tracks: tracker.tracks, cues: visibleCues, centre, host, interval: detInterval }, now, dt);
+  hud.draw({ tracks: tracker.tracks, plates: plates.list, cues: visibleCues, centre, host, interval: detInterval }, now, dt);
   requestAnimationFrame(render);
 }

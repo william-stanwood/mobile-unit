@@ -4,10 +4,21 @@ const params = new URLSearchParams(location.search);
 export const CONFIG = {
   unitId: '2893',
 
-  // COCO-SSD settings. 'lite_mobilenet_v2' is the fastest base model.
+  // Which detector runs. 'yolo' (default): YOLOv8n trained on Open Images V7,
+  // 601 classes, including hands, trees and number plates. 'coco': the older,
+  // lighter COCO-SSD (80 classes). ?model=coco picks it; it is also the fallback.
   detector: {
-    base: 'lite_mobilenet_v2',
-    minScore: 0.45,
+    model: params.get('model') === 'coco' ? 'coco' : 'yolo',
+    yolo: {
+      // 416 px input by default; ?fast uses the 320 px export (about 1.7x
+      // quicker, noticeably worse on small or distant objects).
+      url: params.has('fast') ? 'models/yolov8n-oiv7-320.onnx' : 'models/yolov8n-oiv7-416.onnx',
+      names: 'models/oiv7-classes.json',
+      size: params.has('fast') ? 320 : 416, // fixed when the model was exported
+      webgpu: !params.has('nogpu'), // ?nogpu forces WebAssembly
+    },
+    base: 'lite_mobilenet_v2', // COCO-SSD base model
+    minScore: params.get('model') === 'coco' ? 0.45 : 0.25, // Open Images scores run lower
     maxBoxes: 12,
     inputWidth: 416, // frames are downscaled to this width before detection
   },

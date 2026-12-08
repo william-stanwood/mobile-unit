@@ -2,7 +2,7 @@
 
 A phone web app that opens the rear camera and draws a sci-fi, surveillance-style HUD over the live feed. It's useless on purpose: the point is the look and the hardware/software clash. The original brief is in [`BRIEF.md`](BRIEF.md).
 
-Everything runs in the browser. Detection runs on the phone and no frames are uploaded. The only frames ever saved are ones you flag, and they stay on the device until you export them. Licence plates are never read: the HUD always shows them as `▮▮▮▮▮▮ MASKED`.
+Everything runs in the browser. Detection runs on the phone and no frames are uploaded. The only frames ever saved are ones you flag, and they stay on the device until you export them. Licence plates are never read. The detector finds them only so it can cover them: the HUD draws a solid black mask over each one, the same mask is burned into thumbnails and flagged frames, and the vehicle card shows `PLATE FOUND // MASKED`.
 
 ## What's on screen
 
@@ -10,18 +10,19 @@ Everything runs in the browser. Detection runs on the phone and no frames are up
 |---|---|---|
 | Top bar, left | Timestamp with hundredths and time zone, camera resolution and frame rate, detector speed, GPS lock and accuracy, speed, moving/stationary, compass heading, weather, sun elevation/direction and daylight left | Clock, camera settings, Geolocation, DeviceOrientation, solar maths in [`js/sun.js`](js/sun.js), optional Open-Meteo |
 | Top bar, right | Blinking REC dot, counts of vehicles, moving vehicles, masked plates, nature tags and identified objects, and host status | Tracker |
-| Boxes and cards | Corner brackets with a red `+`, and a dark card that types itself out: `VEH 004 // CAR`, colour, class, PARKED/MOVING, confidence, masked plate | COCO-SSD (TensorFlow.js), colour sampled from the box |
+| Boxes and cards | Corner brackets with a red `+`, and a dark card that types itself out: `VEH 004 // CAR`, colour, class, PARKED/MOVING, confidence, masked plate | YOLOv8n trained on Open Images V7 (ONNX Runtime Web), colour sampled from the box |
 | Nature and sky tags | `SKY // CLOUD DECK`, `NATURE // TURFGRASS`, `CONIFER`, `DECIDUOUS // LEAF-OFF` (in winter), and a `SKY // SUN` marker placed where the sun actually is | Pixel heuristics in [`js/analyze.js`](js/analyze.js), plus GPS, compass and tilt for the sun |
-| Operator | Your own hand or arm in front of the lens gets a red `HOST // OPERATOR` card instead of being called a pedestrian, and isn't counted as identified | Size, shape and edge rule in `isOperator()` in [`js/detector.js`](js/detector.js) |
+| Operator | Your own hand or arm in front of the lens gets a red `HOST // OPERATOR` card instead of being called a pedestrian, and isn't counted as identified | The model's `Human hand` / `Human arm` classes, plus a size, shape and edge rule in `isOperator()` in [`js/detector.js`](js/detector.js) for `Person` boxes |
 | Cabin mode | When the camera turns inward, a `HOST // CABIN SCAN` card ticks off features of your car, then `HOST // LOCKED` | Scene heuristic plus the profile in [`js/config.js`](js/config.js) |
 | Bottom left | HOST VEHICLE log with timestamps, match line, confidence bar, and a profile readout once locked | [`js/host.js`](js/host.js) |
-| Bottom right | RECENT READS: thumbnails of the last 6 identified vehicles, with class, colour, status and time | Cropped from the video, kept in memory only |
+| Bottom right | RECENT READS: thumbnails of the last 6 identified vehicles, with class, colour, status and time | Cropped from the video, with plates masked, kept in memory only |
+| Plate masks | Solid black box with a red outline over every number plate the model finds | `Vehicle registration plate` class; [`js/plates.js`](js/plates.js) |
 
 ### What's real and what's theatre
 
 - **Real:** object detection, tracking, the colour of each vehicle, PARKED/MOVING (corrected for the phone panning), GPS speed, heading, sun position and sunset time.
-- **Rough guesses:** sky, grass and trees are colour/texture heuristics. They mislabel things sometimes.
-- **Theatre:** the make and model of other cars always reads `UNRESOLVED`, because COCO-SSD only knows "car", "truck", "bus" and so on. The host vehicle's identity is the profile you put in `config.js`. The app "confirms" those features one by one while the camera looks at the cabin.
+- **Rough guesses:** sky and grass are colour/texture heuristics, and they mislabel things sometimes (a white wall can read as sky). Trees come from both the model and the heuristic.
+- **Theatre:** the make and model of other cars always reads `UNRESOLVED`, because the detector only knows "car", "truck", "van", "taxi" and so on. The host vehicle's identity is the profile you put in `config.js`. The app "confirms" those features one by one while the camera looks at the cabin.
 
 ## Run it on your phone
 
@@ -88,6 +89,9 @@ A good routine is to record a drive with the phone's camera app, then on your Ma
 | `?weather` | Fetches temperature, sky and rain chance from Open-Meteo, using your location rounded to about 10 km. It's the only network request after loading and is off by default. |
 | `?units=metric` | °C and km/h |
 | `?debug` | Exposes internals in the browser console as `window.MU` |
+| `?model=coco` | Use the older COCO-SSD detector (80 classes, lighter download) instead of YOLO |
+| `?fast` | Use the 320-pixel YOLO model: about 1.7× quicker, worse on small or distant objects |
+| `?nogpu` | Run YOLO on WebAssembly even if the browser has WebGPU |
 
 Combine them with `&`, e.g. `?weather&units=metric`.
 
@@ -97,6 +101,7 @@ Edit [`js/config.js`](js/config.js):
 
 - `host`: your car's name, trim, body, paint colour, engine, drivetrain, and the list of features the cabin scan "finds". `paint` must be one of the colour names in `analyze.js` (RED, BLUE, GRAY, WHITE, BLACK, SILVER, …). The `HOOD // … PAINT` feature is confirmed when that colour fills the bottom of the frame.
 - `detector.minScore`: raise it for fewer false boxes, lower it to catch more.
+- `OIV7_MAP` in [`js/yolo.js`](js/yolo.js): which of the 601 Open Images classes reach the HUD, and what they're called.
 - `operator`: the size and shape thresholds for telling your hand from a pedestrian.
 - `cameraFovLong`: nudge it if the sun marker sits off from the real sun.
 
@@ -111,7 +116,9 @@ Plain HTML, CSS and JavaScript modules. There is no build step.
 ├── js/main.js        boot, detection loop, scene cues, 4 Hz status tick, render loop
 ├── js/config.js      settings and the host vehicle profile
 ├── js/camera.js      rear camera (getUserMedia) or a local clip
-├── js/detector.js    TensorFlow.js + COCO-SSD, class → HUD label mapping, hand rule
+├── js/detector.js    picks the detector; COCO-SSD fallback; hand rule
+├── js/yolo.js        YOLOv8n Open Images over ONNX Runtime Web: preprocessing, decode, NMS, class map
+├── js/plates.js      plate masks for the HUD, thumbnails and flagged frames
 ├── js/tracker.js     IoU tracking, IDs, re-identification, PARKED/MOVING
 ├── js/flags.js       flagged-frame storage (IndexedDB) and ZIP export
 ├── js/analyze.js     downscaled frame, vehicle colour, sky/grass/tree/cabin cues
@@ -120,12 +127,26 @@ Plain HTML, CSS and JavaScript modules. There is no build step.
 ├── js/sun.js         sun elevation/azimuth and time to sunset
 ├── js/hud.js         canvas drawing: brackets, typed-out cards, reticles
 ├── js/panels.js      DOM updates for the top bar and bottom panel
+├── models/           the ONNX models and where they came from (see models/README.md)
+├── tests/            end-to-end tests (Playwright)
 └── BRIEF.md          the original brief
 ```
 
-Detection and drawing run on separate loops. Detection runs as fast as the phone allows, on a 416-pixel-wide copy of the frame. Drawing runs every display frame and glides each box toward its latest position, so the HUD stays smooth even when detection is slower. The CAM line shows the live detector rate (`DET 18FPS WEBGL`).
+Detection and drawing run on separate loops. Detection runs as fast as the phone allows, on a 416-pixel-wide copy of the frame. Drawing runs every display frame and glides each box toward its latest position, so the HUD stays smooth even when detection is slower. The CAM line shows the live detector rate and backend (`DET 18FPS WEBGPU`).
 
-TensorFlow.js and the COCO-SSD model load from jsDelivr and Google's model storage the first time. After that, the browser cache serves them.
+The YOLO model (14 MB) is served from this site; ONNX Runtime Web loads from jsDelivr. WebGPU is used where the browser has it (Safari on iOS 26, recent Chrome), WebAssembly otherwise. If ONNX Runtime fails to load, the app falls back to COCO-SSD (TensorFlow.js, from jsDelivr and Google's model storage). After the first visit the browser cache serves everything.
+
+The model licence is AGPL-3.0 (Ultralytics). See [`models/README.md`](models/README.md).
+
+## Tests
+
+```bash
+npm install
+npx playwright install chromium   # once
+npm test
+```
+
+The suite opens the app in headless Chromium with a fake camera. Most tests stub the detector so results are repeatable: COCO-SSD tests feed boxes through a fake TensorFlow.js, and YOLO tests feed a fake model output through a fake ONNX Runtime. One test runs the real YOLO model on [`tests/fixtures/street.jpg`](tests/fixtures/) and checks that it finds a vehicle and people. It covers boot, the status bar, the operator rule, recent reads, flag/export, plate masking, the detector fallback and mode switching.
 
 ## Status
 
@@ -134,5 +155,5 @@ This is a working first build. It was tested in desktop Chromium, using a fake c
 ## Ideas for next
 
 - Zero-shot make/model labels with a small CLIP-style model (brief step 4, "later").
-- Fine-tune a small YOLO model on the flagged frames and run it over ONNX Runtime Web or the TensorFlow.js WebGPU backend, for accuracy and speed.
+- Fine-tune the YOLO model on your flagged frames (correct the boxes in CVAT, train with Ultralytics, export to ONNX the same way as in `models/README.md`).
 - Record the composited HUD and video to a file with `canvas.captureStream()` and `MediaRecorder`, so REC actually records.

@@ -105,7 +105,7 @@ export class Tracker {
         kind: d.kind,
         cls: d.cls,
         short: d.short,
-        coco: d.coco,
+        label: d.label,
         box: d.box,
         disp: [...d.box], // smoothed box the HUD draws
         score: d.score,

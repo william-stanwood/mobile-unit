@@ -51,12 +51,37 @@ window.cocoSsd = { load: async () => ({ detect: async (src) => {
   }));
 } }) };`;
 
+// Fake ONNX Runtime for the YOLO path. The "model output" is built from
+// window.MU_STUB_YOLO: [{ cls: Open Images class index, score, box: [x, y, w, h]
+// as fractions of the model's square input }], so tests control exactly what
+// the detector sees without running a 14 MB network.
+const STUB_ORT = `
+export const env = { wasm: {} };
+export class Tensor { constructor(type, data, dims) { Object.assign(this, { type, data, dims }); } }
+export const InferenceSession = { create: async () => ({
+  inputNames: ['images'], outputNames: ['output0'],
+  run: async (feeds) => {
+    const size = feeds.images.dims[2], A = 64, C = 605, out = new Float32Array(C * A);
+    (window.MU_STUB_YOLO || []).forEach((d, a) => {
+      const [x, y, w, h] = d.box.map((v) => v * size);
+      out[a] = x + w / 2; out[A + a] = y + h / 2; out[2 * A + a] = w; out[3 * A + a] = h;
+      out[(4 + d.cls) * A + a] = d.score;
+    });
+    return { output0: { dims: [1, C, A], getData: async () => out } };
+  },
+}) };`;
+
+const ORT_DIST = path.join(ROOT, 'node_modules', 'onnxruntime-web', 'dist');
+
 /**
  * Opens the app in a phone-sized page.
  * options.dets   — stub detections ([{ class, score, box: [x, y, w, h] fractions }])
  * options.cdn    — 'stub' (default), 'block' (detector libraries fail to load),
  *                  or a function(route) to handle CDN requests yourself
  * options.query  — extra URL query, e.g. 'hud' or 'theme=holo'
+ * options.yolo   — undefined: COCO-SSD stub (?model=coco); 'stub': YOLO path
+ *                  with a fake runtime (MU_STUB_YOLO); 'real': the real model
+ *                  and ONNX Runtime Web served from node_modules
  */
 async function openApp(options = {}) {
   const server = await serve();
@@ -80,19 +105,37 @@ async function openApp(options = {}) {
   });
   page.on('dialog', (d) => d.accept());
 
-  await page.addInitScript((dets) => (window.MU_STUB_DETS = dets), options.dets || []);
+  await page.addInitScript(
+    ([dets, yolo]) => {
+      window.MU_STUB_DETS = dets;
+      window.MU_STUB_YOLO = yolo;
+    },
+    [options.dets || [], options.yoloDets || []],
+  );
   const cdn = options.cdn || 'stub';
   await page.route('https://cdn.jsdelivr.net/**', (route) => {
     if (typeof cdn === 'function') return cdn(route);
     if (cdn === 'block') return route.abort();
     const url = route.request().url();
+    const ort = url.match(/onnxruntime-web@[^/]+\/dist\/([^?]+)/);
+    if (ort) {
+      const headers = { 'access-control-allow-origin': '*' };
+      if (options.yolo === 'stub') return route.fulfill({ contentType: 'text/javascript', headers, body: STUB_ORT });
+      if (options.yolo === 'real') {
+        const file = path.join(ORT_DIST, path.basename(ort[1]));
+        if (!fs.existsSync(file)) return route.abort();
+        const type = file.endsWith('.wasm') ? 'application/wasm' : 'text/javascript';
+        return route.fulfill({ contentType: type, headers, body: fs.readFileSync(file) });
+      }
+      return route.abort();
+    }
     // tf.min.js gets the whole stub; coco-ssd gets an empty script.
     return route.fulfill({ contentType: 'text/javascript', body: url.includes('tfjs@') ? STUB_LIBS : '' });
   });
   await page.route('https://storage.googleapis.com/**', (route) => route.abort());
   await page.route('https://api.open-meteo.com/**', (route) => route.abort());
 
-  const query = ['debug', options.query].filter(Boolean).join('&');
+  const query = ['debug', options.yolo ? '' : 'model=coco', options.query].filter(Boolean).join('&');
   await page.goto(`http://localhost:${server.address().port}/?${query}`);
 
   return {

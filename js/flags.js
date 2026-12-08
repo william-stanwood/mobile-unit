@@ -73,15 +73,15 @@ export async function buildExport(records) {
     coco.images.push({ id: i + 1, file_name: fileName.slice('images/'.length), width: r.width, height: r.height });
 
     for (const d of r.dets) {
-      if (!catIds.has(d.coco)) {
-        catIds.set(d.coco, catIds.size + 1);
-        coco.categories.push({ id: catIds.get(d.coco), name: d.coco });
+      if (!catIds.has(d.model)) {
+        catIds.set(d.model, catIds.size + 1);
+        coco.categories.push({ id: catIds.get(d.model), name: d.model });
       }
       const [x, y, w, h] = d.bbox;
       coco.annotations.push({
         id: annId++,
         image_id: i + 1,
-        category_id: catIds.get(d.coco),
+        category_id: catIds.get(d.model),
         bbox: [x, y, w, h].map((v) => Math.round(v * 10) / 10),
         area: Math.round(w * h),
         iscrowd: 0,
@@ -97,7 +97,7 @@ export async function buildExport(records) {
       clip: r.clip || undefined,
       clip_time_s: r.clipTime ?? undefined,
       scene: r.scene,
-      detections: r.dets.map((d) => ({ model_class: d.coco, hud_label: d.hud, score: d.score, bbox: d.bbox })),
+      detections: r.dets.map((d) => ({ model_class: d.model, hud_label: d.hud, score: d.score, bbox: d.bbox })),
     });
   }
 

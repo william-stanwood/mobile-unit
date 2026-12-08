@@ -1,5 +1,7 @@
 // Canvas overlay: corner brackets, label cards, markers and the centre reticle.
 
+import { padBox } from './plates.js';
+
 const MONO = 'ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace';
 
 const THEMES = {
@@ -105,13 +107,33 @@ export class Hud {
       const grace = Math.max(250, (st.interval || 66) * 1.5);
       const alpha = clamp(1 - (now - t.seen - grace) / 600, 0, 1);
       if (alpha <= 0) continue;
-      const card = describeTrack(t, st.host);
+      const card = describeTrack(t, st.host, now);
       const th = THEMES[card.theme];
       ctx.globalAlpha = alpha;
       this.brackets(x0, y0, x1, y1, th.mark, t.id == null);
       if (card.theme === 'red') this.reticle((x0 + x1) / 2, (y0 + y1) / 2, RED);
       else this.plus((x0 + x1) / 2, (y0 + y1) / 2, RED);
       if (t.id != null || t.hits >= 2) cards.push({ ...card, alpha, mode: 'box', ax: x0, ay: y0, bx: x1, by: y1 });
+    }
+
+    // Plate masks: solid, drawn under the cards, never anything inside them.
+    for (const p of st.plates || []) {
+      for (let i = 0; i < 4; i++) p.disp[i] += (p.box[i] - p.disp[i]) * k;
+      const [bx, by, bw, bh] = padBox(p.disp);
+      const [x0, y0] = map(bx, by);
+      const [x1, y1] = map(bx + bw, by + bh);
+      ctx.globalAlpha = 1;
+      ctx.fillStyle = '#000';
+      ctx.fillRect(x0, y0, x1 - x0, y1 - y0);
+      ctx.strokeStyle = RED;
+      ctx.lineWidth = 1;
+      ctx.strokeRect(x0 + 0.5, y0 + 0.5, x1 - x0 - 1, y1 - y0 - 1);
+      if (x1 - x0 > 40 && y1 - y0 > 9) {
+        ctx.fillStyle = RED;
+        ctx.font = `bold 8px ${MONO}`;
+        ctx.textBaseline = 'middle';
+        ctx.fillText('MASKED', x0 + 4, (y0 + y1) / 2);
+      }
     }
 
     for (const cue of st.cues) {
@@ -300,7 +322,7 @@ export class Hud {
 }
 
 // What a tracked object's label card says.
-function describeTrack(t, host) {
+function describeTrack(t, host, now) {
   const level = t.score > 0.75 ? 'HIGH' : t.score > 0.55 ? 'MED' : 'LOW';
   const status = t.moving ? `MOVING ${t.vx >= 0 ? '→' : '←'}` : 'PARKED';
 
@@ -326,7 +348,7 @@ function describeTrack(t, host) {
           ['CLASS', t.cls],
           ['STATUS', status],
           ['ID', `${level} // ${t.score.toFixed(2)}`],
-          ['PLATE', '▮▮▮▮▮▮ MASKED'],
+          ['PLATE', t.plateSeen && now - t.plateSeen < 2000 ? 'FOUND // MASKED' : '▮▮▮▮▮▮ MASKED'],
         ],
         born: t.confirmedAt,
       };
@@ -334,7 +356,7 @@ function describeTrack(t, host) {
       return {
         theme: 'red',
         title: 'HOST // OPERATOR',
-        rows: [['CLASS', 'HAND // ARM'], ['STATE', t.moving ? 'ACTIVE' : 'STEADY'], ['ID', 'EXCLUDED']],
+        rows: [['CLASS', t.cls], ['STATE', t.moving ? 'ACTIVE' : 'STEADY'], ['ID', 'EXCLUDED']],
         born: t.confirmedAt,
       };
     case 'ped':
