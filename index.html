@@ -7,6 +7,25 @@
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <title>Mobile Unit</title>
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icons/icon-192.png">
+  <link rel="apple-touch-icon" href="icons/icon-192.png">
+  <script>
+    // Opened from the home-screen icon (start_url ?app): reopen with the
+    // options used last time, e.g. ?hud&flip=y..., since an installed app has
+    // no address bar to type them in.
+    (function () {
+      try {
+        var q = location.search;
+        if (q === '?app') {
+          var last = localStorage.getItem('mu-lastquery');
+          if (last) location.replace(location.pathname + last);
+        } else if (q && q.indexOf('nosw') < 0) {
+          localStorage.setItem('mu-lastquery', q);
+        }
+      } catch (e) {}
+    })();
+  </script>
   <link rel="stylesheet" href="css/hud.css">
   <!-- On-device detector. Loaded from a CDN; the camera feed itself never leaves the phone. -->
   <script src="js/main.js" type="module"></script>

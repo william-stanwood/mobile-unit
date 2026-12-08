@@ -110,6 +110,14 @@ Press `L` (or tap **VOICE**) to give it spoken commands. It listens one of two w
 
 While the microphone is open, the HUD shows `● MIC // ON-DEVICE` and the VOICE button lights up. Audio is processed as it arrives and dropped; it is never recorded or sent.
 
+## Offline and full-screen
+
+After one visit with a connection, the app starts with no signal: a service worker ([`sw.js`](sw.js)) keeps the page, the model (about 14 MB) and ONNX Runtime on the phone. It stores code and the model only, never camera frames. The page itself is always fetched fresh when there is a connection, so updates show up straight away.
+
+To get it without the browser's address bar (better in a headset), use **Share → Add to Home Screen** (iPhone) or **⋮ → Add to Home screen / Install app** (Android Chrome), then open it from the icon. It launches full-screen, with the options you last opened it with in the browser (for example `?hud&flip=y&hudrect=…`): set them up once in the browser, then use the icon.
+
+`?nosw` removes the offline copy.
+
 ## Collecting real-world data: FLAG and EXPORT
 
 The point is to build a pile of real mistakes from your own drives, to measure fixes against and, later, to train a better model.
@@ -151,6 +159,7 @@ A good routine is to record a drive with the phone's camera app, then on your Ma
 | `?gyro=off` / `?gyro=alpha,-beta` | Gyro reprojection is on by default: between detections, boxes and plate masks move by how far the phone has turned, so they stay on things when you turn your head. `auto` assumes the phone upright or on its side with the camera looking ahead; for another mount, name the rotation rates (and signs) that pan the picture in x and y. |
 | `?voice` | Start with spoken callouts on |
 | `?listen` | Start listening for spoken commands when you tap ENGAGE |
+| `?nosw` | Remove the offline copy (service worker and its cache) and load everything from the network |
 
 Combine them with `&`, e.g. `?weather&units=metric`.
 
@@ -171,6 +180,8 @@ Plain HTML, CSS and JavaScript modules. There is no build step.
 ```
 .
 ├── index.html        page skeleton: video, canvas, top bar, bottom panel, boot screen
+├── sw.js             service worker: offline copy of the app, model and runtime (never frames)
+├── manifest.webmanifest  home-screen install: full-screen, icons in icons/
 ├── css/hud.css       palette, layout, scanlines, grain, blinking REC
 ├── js/main.js        boot, detection loop, scene cues, 4 Hz status tick, render loop
 ├── js/config.js      settings and the host vehicle profile
@@ -207,11 +218,11 @@ npx playwright install chromium   # once
 npm test
 ```
 
-The suite opens the app in headless Chromium with a fake camera. Most tests stub the detector so results are repeatable: COCO-SSD tests feed boxes through a fake TensorFlow.js, and YOLO tests feed a fake model output through a fake ONNX Runtime. One test runs the real YOLO model on [`tests/fixtures/street.jpg`](tests/fixtures/) and checks that it finds a vehicle and people. It covers boot, the status bar, the operator rule, recent reads, flag/export, plate masking, the detector fallback, mode switching, glasses mode with calibration and the lens patch, and voice: the speech APIs are stubbed so the tests can check that only an on-device voice speaks and that server-only recognition is never started. The trainable spotter is tested on synthetic speech (`tests/fixtures/voice`, made with espeak-ng): held-out recordings, some in traffic-like noise, must all be recognised and other words ignored, and one test trains it in the app through a fake microphone and then flags a frame by voice.
+The suite opens the app in headless Chromium with a fake camera. Most tests stub the detector so results are repeatable: COCO-SSD tests feed boxes through a fake TensorFlow.js, and YOLO tests feed a fake model output through a fake ONNX Runtime. One test runs the real YOLO model on [`tests/fixtures/street.jpg`](tests/fixtures/) and checks that it finds a vehicle and people. It covers boot, the status bar, the operator rule, recent reads, flag/export, plate masking, the detector fallback, mode switching, glasses mode with calibration and the lens patch, offline start (the real detector boots from the service worker's cache with the server and CDN gone), and voice: the speech APIs are stubbed so the tests can check that only an on-device voice speaks and that server-only recognition is never started. The trainable spotter is tested on synthetic speech (`tests/fixtures/voice`, made with espeak-ng): held-out recordings, some in traffic-like noise, must all be recognised and other words ignored, and one test trains it in the app through a fake microphone and then flags a frame by voice.
 
 ## Status
 
-Working, and covered by 24 automated tests (see above). Testing so far has been in headless and desktop Chromium, with fake cameras playing synthetic scenes and a real street photo, at a phone-sized viewport. There, the real YOLO model takes 180–200 ms a pass on single-threaded WebAssembly, and the HUD holds 60 fps because detection runs in a worker. It has not been run on a real iPhone yet, so the 15+ fps target from the brief is unverified. Check the `DET` figure in the CAM line on the phone.
+Working, and covered by 27 automated tests (see above). Testing so far has been in headless and desktop Chromium, with fake cameras playing synthetic scenes and a real street photo, at a phone-sized viewport. There, the real YOLO model takes 180–200 ms a pass on single-threaded WebAssembly, and the HUD holds 60 fps because detection runs in a worker. It has not been run on a real iPhone yet, so the 15+ fps target from the brief is unverified. Check the `DET` figure in the CAM line on the phone.
 
 ## Ideas for next
 

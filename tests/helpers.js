@@ -17,6 +17,7 @@ const TYPES = {
   '.onnx': 'application/octet-stream',
   '.wasm': 'application/wasm',
   '.png': 'image/png',
+  '.webmanifest': 'application/manifest+json',
 };
 
 function serve() {
@@ -104,6 +105,9 @@ async function openApp(options = {}) {
     geolocation: { latitude: 41.59, longitude: -93.62, accuracy: 5 },
     permissions: ['geolocation', 'camera', 'microphone'],
     timezoneId: 'America/Chicago',
+    // The service worker would fetch the CDN around the stubs below, so it is
+    // off except in the test that checks it (options.sw).
+    serviceWorkers: options.sw ? 'allow' : 'block',
   });
   const page = await context.newPage();
   const errors = [];
@@ -123,7 +127,10 @@ async function openApp(options = {}) {
   // init: a script run before the app, e.g. to stub browser APIs.
   if (options.init) await page.addInitScript(options.init);
   const cdn = options.cdn || 'stub';
-  await page.route('https://cdn.jsdelivr.net/**', (route) => {
+  // With the service worker on, its own fetches must be stubbed too, which
+  // only context-level routes see.
+  const router = options.sw ? context : page;
+  await router.route('https://cdn.jsdelivr.net/**', (route) => {
     if (typeof cdn === 'function') return cdn(route);
     if (cdn === 'block') return route.abort();
     const url = route.request().url();
@@ -142,8 +149,8 @@ async function openApp(options = {}) {
     // tf.min.js gets the whole stub; coco-ssd gets an empty script.
     return route.fulfill({ contentType: 'text/javascript', body: url.includes('tfjs@') ? STUB_LIBS : '' });
   });
-  await page.route('https://storage.googleapis.com/**', (route) => route.abort());
-  await page.route('https://api.open-meteo.com/**', (route) => route.abort());
+  await router.route('https://storage.googleapis.com/**', (route) => route.abort());
+  await router.route('https://api.open-meteo.com/**', (route) => route.abort());
 
   const query = ['debug', options.yolo ? '' : 'model=coco', options.query].filter(Boolean).join('&');
   await page.goto(`http://localhost:${server.address().port}/?${query}`);
@@ -151,6 +158,8 @@ async function openApp(options = {}) {
   return {
     page,
     errors,
+    context,
+    server,
     async engage() {
       await page.click('#engage');
       await page.waitForSelector('body.live', { timeout: 60000 });

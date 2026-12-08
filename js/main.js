@@ -39,6 +39,20 @@ let sunset = { at: null, checked: 0 };
 // ?debug exposes internals in the console as window.MU
 if (new URLSearchParams(location.search).has('debug')) window.MU = { state, plates, hud, get detector() { return detector; }, tracker, host, cues, sensors, voice, listener };
 
+// ---------------------------------------------------------------- offline
+
+// The service worker (sw.js) keeps the app, model and detector libraries so
+// the unit starts with no signal. It stores code only, never frames.
+// ?nosw removes it and its cache.
+if ('serviceWorker' in navigator) {
+  if (new URLSearchParams(location.search).has('nosw')) {
+    navigator.serviceWorker.getRegistrations().then((rs) => rs.forEach((r) => r.unregister()));
+    caches?.keys().then((ks) => ks.filter((k) => k.startsWith('mu-')).forEach((k) => caches.delete(k)));
+  } else {
+    navigator.serviceWorker.register('sw.js').catch(() => {});
+  }
+}
+
 // ---------------------------------------------------------------- boot
 
 function log(msg, cls = '') {
