@@ -21,7 +21,8 @@ export async function startCamera(video) {
   const s = stream.getVideoTracks()[0].getSettings();
   return {
     kind: 'camera',
-    label: `${video.videoWidth}X${video.videoHeight} // ${Math.round(s.frameRate || 30)}FPS`,
+    // Short form like "720P30" so the detector rate after it stays on screen.
+    label: `${Math.min(video.videoWidth, video.videoHeight)}P${Math.round(s.frameRate || 30)}`,
   };
 }
 
@@ -33,7 +34,7 @@ export async function startClip(video, file) {
   video.playsInline = true;
   await video.play();
   await ready(video);
-  return { kind: 'clip', name: file.name, label: `CLIP ${video.videoWidth}X${video.videoHeight}` };
+  return { kind: 'clip', name: file.name, label: `CLIP ${Math.min(video.videoWidth, video.videoHeight)}P` };
 }
 
 function ready(video) {

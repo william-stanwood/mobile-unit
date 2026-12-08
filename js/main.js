@@ -485,7 +485,7 @@ function slowTick() {
   const tracks = tracker.tracks;
   const natureCues = ['grass', 'foliage', 'branches'].filter((k) => cues.get(k)?.visible).length;
   panels.status({
-    cam: `${device()} // ${source.label} // DET ${detector ? `${Math.round(1000 / (detInterval || 1000))}FPS ${detector.backend}` : 'OFFLINE'}`,
+    cam: `${device()} // ${source.label} // DET ${detector ? `${Math.round(1000 / (detInterval || 1000))}FPS${detector.backend === 'WEBGL' ? '' : ` ${detector.backend}`}` : 'OFFLINE'}`,
     nav: navLine(hostMoving),
     env: envLine(),
     sun: sunLine(),
