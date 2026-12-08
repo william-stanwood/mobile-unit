@@ -11,6 +11,7 @@ import { Hud } from './hud.js';
 import { Panels } from './panels.js';
 import { Plates, maskPlates } from './plates.js';
 import { Voice, Listener, callout } from './voice.js';
+import { SerialImu, imuAxes } from './imu.js';
 
 const $ = (s) => document.querySelector(s);
 const RAD = Math.PI / 180;
@@ -37,7 +38,7 @@ let sun = null;
 let sunset = { at: null, checked: 0 };
 
 // ?debug exposes internals in the console as window.MU
-if (new URLSearchParams(location.search).has('debug')) window.MU = { state, plates, hud, get detector() { return detector; }, tracker, host, cues, sensors, voice, listener };
+if (new URLSearchParams(location.search).has('debug')) window.MU = { state, plates, hud, get detector() { return detector; }, tracker, host, cues, sensors, voice, listener, get imu() { return imu; } };
 
 // ---------------------------------------------------------------- offline
 
@@ -121,6 +122,7 @@ let wakeLock = null;
 async function engage(open) {
   if (engaged) return;
   sensors.requestOrientation(); // first, while we still hold the tap gesture
+  if (CONFIG.display.imu === 'serial') startImu();
   voice.say('Mobile unit online', { force: !!voice.on }); // iOS only speaks after a first call from a tap
   if (CONFIG.voice.listen) startListening();
   sensors.startGeo();
@@ -143,6 +145,27 @@ async function engage(open) {
   requestAnimationFrame(render);
   detectLoop();
   setInterval(slowTick, 250);
+}
+
+// Frame IMU over USB serial (?imu=serial): head turns drive the reprojection
+// instead of the phone's gyro. Without it, the phone's gyro carries on.
+let imu = null;
+async function startImu() {
+  imu = new SerialImu(sensors.turn, imuAxes(CONFIG.display.imuAxes));
+  try {
+    await imu.open();
+    sensors.external = true;
+    log('HEAD IMU // ONLINE', 'ok');
+    const off = setInterval(() => {
+      if (imu.on) return;
+      clearInterval(off);
+      sensors.external = false;
+      toast('HEAD IMU LOST // PHONE GYRO');
+    }, 1000);
+  } catch (e) {
+    imu = null;
+    log(`HEAD IMU // ${String(e.message || e.name).toUpperCase()} // PHONE GYRO`, 'bad');
+  }
 }
 
 // Double-tap the feed to cycle the scene mode when the heuristics guess wrong.

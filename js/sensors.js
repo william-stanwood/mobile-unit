@@ -15,6 +15,7 @@ export class Sensors {
     // slides right on screen), turn.y as it tilts up (the world slides down).
     this.turn = { x: 0, y: 0 };
     this.gyroMap = cfg.display.gyro; // 'auto', null (off), or [[rate, sign], [rate, sign]]
+    this.external = false; // true while a frame IMU (js/imu.js) drives turn
     this.last = null;
   }
 
@@ -43,7 +44,8 @@ export class Sensors {
   // Integrate the gyro's rotation rate (degrees per second) into turn.
   onMotion(e) {
     const r = e.rotationRate;
-    if (!r || !this.gyroMap) return;
+    // With a frame IMU attached, head motion comes from it instead (js/imu.js).
+    if (!r || !this.gyroMap || this.external) return;
     let dt = e.interval;
     if (!(dt > 0)) return;
     dt = Math.min(0.1, dt > 1 ? dt / 1000 : dt); // ms per the spec; older iOS gave seconds

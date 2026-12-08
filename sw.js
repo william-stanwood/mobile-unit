@@ -27,6 +27,7 @@ const SHELL = [
   'js/flags.js',
   'js/host.js',
   'js/hud.js',
+  'js/imu.js',
   'js/kws.js',
   'js/main.js',
   'js/panels.js',

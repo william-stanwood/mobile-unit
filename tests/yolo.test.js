@@ -291,3 +291,63 @@ test('tools/serve.mjs sends the isolation headers and refuses paths outside the 
   }
 });
 
+
+test('frame IMU over Web Serial (?imu=serial) drives head turns; the phone gyro steps aside', async () => {
+  const init = () => {
+    const enc = new TextEncoder();
+    let text = 'booting imu\n';
+    for (let i = 0; i < 20; i++) text += `G ${1000 + i * 16} 0.5 -10 30\n`;
+    // Delivered in awkward chunks, splitting lines.
+    const chunks = text.match(/[\s\S]{1,37}/g).map((c) => enc.encode(c));
+    const port = {
+      open: async () => {},
+      close: async () => {},
+      readable: new ReadableStream({
+        start(ctrl) {
+          window.MU_IMU_GO = () => {
+            chunks.forEach((c) => ctrl.enqueue(c));
+          };
+        },
+      }),
+    };
+    Object.defineProperty(navigator, 'serial', { value: { getPorts: async () => [port], requestPort: async () => port }, configurable: true });
+  };
+  const app = await openApp({ yolo: 'stub', query: 'imu=serial', init });
+  try {
+    await app.engage();
+    await app.page.waitForFunction(() => document.querySelector('#boot-log').textContent.includes('HEAD IMU // ONLINE'));
+    const r = await app.page.evaluate(async () => {
+      const before = { ...MU.sensors.turn };
+      // The phone's gyro is ignored while the frame IMU is on.
+      for (let i = 0; i < 10; i++) dispatchEvent(new DeviceMotionEvent('devicemotion', { rotationRate: { alpha: 50, beta: 50, gamma: 50 }, interval: 16 }));
+      const afterPhone = { ...MU.sensors.turn };
+      MU_IMU_GO();
+      await new Promise((res) => setTimeout(res, 300));
+      return { before, afterPhone, after: { ...MU.sensors.turn }, lines: MU.imu.lines };
+    });
+    assert.deepEqual(r.afterPhone, r.before, 'phone gyro ignored');
+    assert.equal(r.lines, 20);
+    // 19 intervals of 16 ms: yaw 30 deg/s -> x 9.12 deg; pitch -10 deg/s about +y (left) is nose up -> y 3.04 deg.
+    assert.ok(Math.abs(r.after.x - r.before.x - 9.12) < 0.01, `x ${r.after.x}`);
+    assert.ok(Math.abs(r.after.y - r.before.y - 3.04) < 0.01, `y ${r.after.y}`);
+    assert.deepEqual(app.errors, []);
+  } finally {
+    await app.close();
+  }
+});
+
+test('?imu=serial without Web Serial: says so and keeps the phone gyro', async () => {
+  const app = await openApp({ yolo: 'stub', query: 'imu=serial', init: () => Object.defineProperty(navigator, 'serial', { value: undefined, configurable: true }) });
+  try {
+    await app.engage();
+    await app.page.waitForFunction(() => /HEAD IMU \/\/ NO WEB SERIAL/.test(document.querySelector('#boot-log').textContent));
+    const moved = await app.page.evaluate(() => {
+      const x0 = MU.sensors.turn.x;
+      for (let i = 0; i < 10; i++) dispatchEvent(new DeviceMotionEvent('devicemotion', { rotationRate: { alpha: 0, beta: 0, gamma: 30 }, interval: 16 }));
+      return MU.sensors.turn.x - x0;
+    });
+    assert.ok(Math.abs(moved - 4.8) < 0.01, `phone gyro still used (${moved})`);
+  } finally {
+    await app.close();
+  }
+});

@@ -99,6 +99,9 @@ export const CONFIG = {
       const m = (g || '').split(',').map((v) => v.trim().match(/^([+-]?)(alpha|beta|gamma)$/));
       return m.length === 2 && m.every(Boolean) ? m.map((x) => [x[2], x[1] === '-' ? -1 : 1]) : 'auto';
     })(),
+    // Head motion from an IMU on the glasses frame over USB serial (js/imu.js).
+    imu: params.get('imu') === 'serial' ? 'serial' : null,
+    imuAxes: params.get('imuaxes'),
     // 'holo': cyan holographic look (default). 'unit': the original red/black
     // surveillance look. ?theme=unit or ?theme=holo, or the STYLE button on the
     // boot screen (remembered on this device).

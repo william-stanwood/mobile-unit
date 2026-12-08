@@ -172,6 +172,8 @@ A good routine is to record a drive with the phone's camera app, then on your Ma
 | `?gyro=off` / `?gyro=alpha,-beta` | Gyro reprojection is on by default: between detections, boxes and plate masks move by how far the phone has turned, so they stay on things when you turn your head. `auto` assumes the phone upright or on its side with the camera looking ahead; for another mount, name the rotation rates (and signs) that pan the picture in x and y. |
 | `?voice` | Start with spoken callouts on |
 | `?listen` | Start listening for spoken commands when you tap ENGAGE |
+| `?imu=serial` | Phase 2 frames: read head motion from an IMU on the glasses frame over USB serial (Web Serial; Chromium on a computer or Raspberry Pi). Pick the port once at ENGAGE. Head turns then drive the reprojection instead of the phone's gyro. Protocol in [`js/imu.js`](js/imu.js). |
+| `?imuaxes=z,-y` | Which IMU rates pan the picture in x and y (default `z,-y`: IMU x forward, y left, z up) |
 | `?cam=2` | Use the second camera the browser lists (same as tapping CAMERA on the boot screen) |
 | `?nosw` | Remove the offline copy (service worker and its cache) and load everything from the network |
 
@@ -210,7 +212,8 @@ Plain HTML, CSS and JavaScript modules. There is no build step.
 ├── js/flags.js       flagged-frame storage (IndexedDB) and ZIP export
 ├── js/analyze.js     downscaled frame, vehicle colour, sky/grass/tree/cabin cues
 ├── js/host.js        staged host-vehicle identification
-├── js/sensors.js     GPS, compass/tilt, optional weather
+├── js/sensors.js     GPS, compass/tilt, gyro (head turns), optional weather
+├── js/imu.js         frame IMU over Web Serial (Phase 2 glasses)
 ├── js/sun.js         sun elevation/azimuth and time to sunset
 ├── js/hud.js         canvas drawing: both styles' markers, typed-out cards, reticles, gauges
 ├── js/panels.js      DOM updates for the top bar and bottom panel
@@ -237,7 +240,7 @@ The suite opens the app in headless Chromium with a fake camera. Most tests stub
 
 ## Status
 
-Working, and covered by 32 automated tests (see above). Testing so far has been in headless and desktop Chromium, with fake cameras playing synthetic scenes and a real street photo, at a phone-sized viewport. There, the real YOLO model takes 180–200 ms a pass on single-threaded WebAssembly, and the HUD holds 60 fps because detection runs in a worker. Served with `npm start` (cross-origin isolated, 4 threads) it takes about 87 ms. It has not been run on a real iPhone yet, so the 15+ fps target from the brief is unverified. Check the `DET` figure in the CAM line on the phone.
+Working, and covered by 34 automated tests (see above). Testing so far has been in headless and desktop Chromium, with fake cameras playing synthetic scenes and a real street photo, at a phone-sized viewport. There, the real YOLO model takes 180–200 ms a pass on single-threaded WebAssembly, and the HUD holds 60 fps because detection runs in a worker. Served with `npm start` (cross-origin isolated, 4 threads) it takes about 87 ms. It has not been run on a real iPhone yet, so the 15+ fps target from the brief is unverified. Check the `DET` figure in the CAM line on the phone.
 
 ## Ideas for next
 
