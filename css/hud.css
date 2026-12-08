@@ -322,6 +322,19 @@ body.live #boot { display: none; }
 #toast.show { opacity: 1; }
 #stage.flash #fx { box-shadow: inset 0 0 0 3px var(--red); }
 
+/* ------------------------------------------------------------ no display (?nodraw, ?rig=ear) */
+/* Nothing to look at: black, apart from the buttons and toasts, which help if
+   a screen is plugged in once to train the voice spotter. The video keeps
+   playing (hidden, not removed) because the detector reads its frames. */
+
+body.nodraw #stage { background: #000; }
+body.nodraw #feed,
+body.nodraw #hud,
+body.nodraw #fx,
+body.nodraw #topbar,
+body.nodraw #bottom,
+body.nodraw .scanbar { visibility: hidden; }
+
 /* ------------------------------------------------------------ glasses mode (?hud) */
 /* Seen through a beam splitter or birdbath, black is transparent and anything
    lit adds light over the real world. So: no video, no scanlines or grain, no

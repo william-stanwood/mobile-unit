@@ -5,8 +5,14 @@ const params = new URLSearchParams(location.search);
 // driving a 1080p micro-OLED) in one flag. It only fills in what the URL
 // doesn't set: ?rig=pi&hudscale=2.4 still wins. hudscale 2: at the default
 // 1.35 the text is under 14 arcminutes tall through a birdbath optic.
+//
+// ?rig=ear: the low-profile audio-only frame (camera, mic and open-ear
+// speakers, no display; same Pi puck). Speaks callouts, listens for
+// commands, starts by itself and draws nothing (?nodraw), so the Pi spends
+// its time on detection.
 const RIGS = {
   pi: { hud: '', panel: '', hudscale: '2', detfps: 'auto', imu: 'serial', autostart: '', native: '' },
+  ear: { voice: '', listen: '', autostart: '', native: '', detfps: 'auto', nodraw: '' },
 };
 for (const [k, v] of Object.entries(RIGS[params.get('rig')] || {})) if (!params.has(k)) params.set(k, v);
 
@@ -77,6 +83,10 @@ export const CONFIG = {
   },
   display: {
     glasses: params.has('hud'),
+    // ?nodraw: no screen to look at (?rig=ear). Detection, tracking, the
+    // RECENT READS list and voice keep running; the HUD isn't drawn and the
+    // video is hidden.
+    nodraw: params.has('nodraw'),
     flip: ['x', 'y', 'xy'].includes(params.get('flip')) ? params.get('flip') : '',
     // HUD size in glasses mode. ?hudscale=0.6 for a small patch seen through a lens.
     glassesScale: (() => {

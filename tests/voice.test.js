@@ -140,6 +140,47 @@ test('voice: callouts speak only with an on-device voice; spoken commands flag a
   }
 });
 
+test('?rig=ear: audio-only frame, starts by itself, speaks and listens, draws nothing', async () => {
+  const app = await openApp({ dets: [CAR], query: 'rig=ear', init: stubSpeech });
+  try {
+    // No click: the preset includes ?autostart.
+    await app.page.waitForSelector('body.live', { timeout: 60000 });
+    await app.page.waitForFunction(() => SPOKEN.some((u) => u.text === 'car, left'));
+    await app.page.waitForFunction(() => RECS.length === 1 && RECS[0].started && RECS[0].processLocally === true);
+    const r = await app.page.evaluate(() => {
+      const c = document.querySelector('#hud');
+      const px = c.getContext('2d').getImageData(0, 0, c.width, c.height).data;
+      let lit = 0;
+      for (let i = 3; i < px.length; i += 4) if (px[i]) lit++;
+      return {
+        nodraw: document.body.classList.contains('nodraw'),
+        glasses: document.body.classList.contains('glasses'),
+        hud: getComputedStyle(c).visibility,
+        feed: getComputedStyle(document.querySelector('#feed')).visibility,
+        lit,
+        governor: !!MU.governor,
+        reads: document.querySelectorAll('#reads > *').length,
+        log: document.querySelector('#boot-log').textContent,
+      };
+    });
+    assert.equal(r.nodraw, true);
+    assert.equal(r.glasses, false);
+    assert.equal(r.hud, 'hidden');
+    assert.equal(r.feed, 'hidden');
+    assert.equal(r.lit, 0, 'the HUD canvas is never drawn');
+    assert.equal(r.governor, true, 'detfps=auto');
+    assert.ok(r.reads >= 1, 'RECENT READS still fills (for "what was that")');
+    assert.match(r.log, /RIG \/\/ EAR/);
+    assert.match(r.log, /AUTOSTART/);
+    assert.match(r.log, /NO DISPLAY \/\/ AUDIO ONLY/);
+    await app.page.evaluate(() => RECS[0].say('what was that'));
+    await app.page.waitForFunction(() => SPOKEN.some((u) => /^Last seen: (\w+ )?car, \d+ seconds? ago$/.test(u.text)));
+    assert.deepEqual(app.errors, []);
+  } finally {
+    await app.close();
+  }
+});
+
 test('voice: no on-device voice means silence; server-only recognition is never started, training is offered', async () => {
   const app = await openApp({ init: [stubSpeech.toString(), 'stubSpeech({ localVoice: false, recognition: "cloud-only" })'].join(';') });
   try {

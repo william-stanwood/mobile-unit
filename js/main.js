@@ -175,6 +175,10 @@ async function engage(open) {
   await testing; // a self-test still timing the detector
 
   document.body.classList.add('live');
+  if (CONFIG.display.nodraw) {
+    document.body.classList.add('nodraw');
+    log('NO DISPLAY // AUDIO ONLY', 'ok');
+  }
   measureSafe();
   addEventListener('resize', measureSafe);
   requestAnimationFrame(render);
@@ -1021,6 +1025,6 @@ function render(now) {
     speed: sensors.speed != null ? sensors.speed * (metric ? 3.6 : 2.237) : null,
     speedUnit: metric ? 'KM/H' : 'MPH',
   };
-  hud.draw({ tracks: tracker.tracks, plates: plates.list, gauges, cues: visibleCues, centre, host, interval: detInterval, reproject, fov: videoFov() }, now, dt);
+  if (!CONFIG.display.nodraw) hud.draw({ tracks: tracker.tracks, plates: plates.list, gauges, cues: visibleCues, centre, host, interval: detInterval, reproject, fov: videoFov() }, now, dt);
   requestAnimationFrame(render);
 }
