@@ -13,6 +13,7 @@ import { Plates, maskPlates } from './plates.js';
 import { Voice, Listener, callout, report } from './voice.js';
 import { SerialImu, imuAxes } from './imu.js';
 import { RateGovernor } from './governor.js';
+import { selfTest } from './selftest.js';
 
 const $ = (s) => document.querySelector(s);
 const RAD = Math.PI / 180;
@@ -111,6 +112,21 @@ $('#camera').addEventListener('click', async () => {
   localStorage.setItem('mu-camera', JSON.stringify(camChoice));
   showCam();
   log(`CAMERA ${camChoice ? `${cams.indexOf(camChoice) + 1} OF ${cams.length} // ${camShort(camChoice.label)}` : '// REAR (AUTO)'}`);
+});
+// SELF-TEST: what this device can do, listed in the boot log.
+let testing = false;
+$('#selftest').addEventListener('click', async () => {
+  if (testing) return;
+  testing = true;
+  sensors.requestOrientation(); // in the tap, for the gyro check
+  log('SELF-TEST // RUNNING...');
+  await detectorReady;
+  const res = await selfTest({ detector, listener, sensors });
+  for (const [label, value, cls] of res) log(`${label} // ${value}`, cls);
+  const bad = res.filter((r) => r[2] === 'bad').length;
+  log(`SELF-TEST DONE // ${bad ? `${bad} PROBLEM${bad > 1 ? 'S' : ''}` : 'READY'}`, bad ? 'bad' : 'ok');
+  $('#boot-log').lastElementChild.scrollIntoView({ block: 'nearest' });
+  testing = false;
 });
 $('#clip').addEventListener('change', (e) => {
   const f = e.target.files[0];

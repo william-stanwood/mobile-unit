@@ -33,6 +33,7 @@ const SHELL = [
   'js/main.js',
   'js/panels.js',
   'js/plates.js',
+  'js/selftest.js',
   'js/sensors.js',
   'js/sun.js',
   'js/tracker.js',

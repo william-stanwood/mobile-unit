@@ -119,6 +119,17 @@ npm start            # node tools/serve.mjs → http://localhost:8080/
 
 [`tools/serve.mjs`](tools/serve.mjs) serves the app with the two headers that make the page *cross-origin isolated*, which lets ONNX Runtime run the detector on several CPU threads. GitHub Pages can't send them, so the live site uses one. Measured in the test suite (4-core container, real model, WebAssembly): **192 ms → 87 ms per pass**. The boot log says `WASM // 4 THREADS` when it's working. This is how the Phase 2 Raspberry Pi runs the app (in Chromium's kiosk mode). `localhost` counts as a secure page, so the camera works; a phone still needs HTTPS (above). `--no-isolate` turns the headers off for comparison.
 
+## What works on this phone? SELF-TEST
+
+Tap **SELF-TEST** on the start screen before ENGAGE. It lists, in the boot
+log, what this device can do for Mobile Unit, so you can screenshot it:
+HTTPS, the detector and how long one pass takes (so how many a second to
+expect), threads, how many cameras the browser lists, whether gyro and
+compass data arrive (it asks for motion access in the same tap), on-device
+voices, which kind of voice commands you can use, Web Serial for a frame
+IMU, battery, keeping the screen awake, and whether the app is cached for
+offline starts. Nothing is uploaded or stored, and it doesn't open the camera.
+
 ## Choosing a camera
 
 The rear camera is used unless you pick another: tap **CAMERA** on the boot screen to step through the cameras the browser lists (the first tap may ask for camera permission so it can see their names), ending back at REAR. The choice is remembered on the device. Browsers can give a camera a new id on a later visit, so it is found again by name; if it's unplugged, the rear camera is used and the boot log says so. Use it for a USB camera on a glasses frame: on a phone, check that the browser lists it at all (Apple documents USB cameras for iPad, not iPhone; on Android it varies).
@@ -242,7 +253,7 @@ The suite opens the app in headless Chromium with a fake camera. Most tests stub
 
 ## Status
 
-Working, and covered by 40 automated tests (see above). Testing so far has been in headless and desktop Chromium, with fake cameras playing synthetic scenes and a real street photo, at a phone-sized viewport. There, the real YOLO model takes 180–200 ms a pass on single-threaded WebAssembly, and the HUD holds 60 fps because detection runs in a worker. Served with `npm start` (cross-origin isolated, 4 threads) it takes about 87 ms. It has not been run on a real iPhone yet, so the 15+ fps target from the brief is unverified. Check the `DET` figure in the CAM line on the phone.
+Working, and covered by 41 automated tests (see above). Testing so far has been in headless and desktop Chromium, with fake cameras playing synthetic scenes and a real street photo, at a phone-sized viewport. There, the real YOLO model takes 180–200 ms a pass on single-threaded WebAssembly, and the HUD holds 60 fps because detection runs in a worker. Served with `npm start` (cross-origin isolated, 4 threads) it takes about 87 ms. It has not been run on a real iPhone yet, so the 15+ fps target from the brief is unverified. Check the `DET` figure in the CAM line on the phone.
 
 ## Ideas for next
 

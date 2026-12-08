@@ -490,3 +490,28 @@ test('?panel: bearing strip and a list instead of boxes, nearest first, plates s
     await app.close();
   }
 });
+
+test('SELF-TEST lists what this browser can do, then ENGAGE still counts the gyro once', async () => {
+  // Headless Chromium's SpeechRecognition.available() crashes the page; the
+  // voice tests stub it, here it's simply absent.
+  const app = await openApp({ init: () => Object.defineProperty(window, 'SpeechRecognition', { value: undefined, configurable: true }) });
+  try {
+    await app.page.waitForFunction(() => document.querySelector('#boot-log').textContent.includes('DETECTOR ONLINE'));
+    await app.page.click('#selftest');
+    await app.page.waitForFunction(() => document.querySelector('#boot-log').textContent.includes('SELF-TEST DONE'), null, { timeout: 15000 });
+    const log = await app.page.textContent('#boot-log');
+    for (const label of ['HTTPS // YES', 'DETECTOR //', 'CAMERAS // 1 LISTED', 'GYRO //', 'VOICE OUT //', 'VOICE IN //', 'FRAME IMU (USB) //', 'BATTERY //', 'OFFLINE //']) assert.ok(log.includes(label), `${label} in ${log}`);
+    assert.match(log, /DETECTOR \/\/ .* \/\/ \d+ MS \/\/ UP TO \d+\/S/);
+    assert.match(log, /SELF-TEST DONE \/\/ READY/);
+    await app.engage();
+    const moved = await app.page.evaluate(() => {
+      const x0 = MU.sensors.turn.x;
+      for (let i = 0; i < 10; i++) dispatchEvent(new DeviceMotionEvent('devicemotion', { rotationRate: { alpha: 0, beta: 0, gamma: 30 }, interval: 16 }));
+      return MU.sensors.turn.x - x0;
+    });
+    assert.ok(Math.abs(moved - 4.8) < 0.01, `gyro counted once (${moved})`);
+    assert.deepEqual(app.errors, []);
+  } finally {
+    await app.close();
+  }
+});

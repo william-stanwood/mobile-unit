@@ -23,6 +23,8 @@ export class Sensors {
   // motion-permission prompt inside a user gesture.
   requestOrientation() {
     const attach = () => {
+      if (this.attached) return; // once: twice would count every rotation twice
+      this.attached = true;
       addEventListener('deviceorientation', (e) => this.onOrientation(e, false), true);
       addEventListener('deviceorientationabsolute', (e) => this.onOrientation(e, true), true);
       addEventListener('devicemotion', (e) => this.onMotion(e), true);
