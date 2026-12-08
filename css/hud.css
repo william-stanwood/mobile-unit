@@ -259,3 +259,51 @@ body.live #boot { display: none; }
   line-height: 1.5;
   color: #6f6f6f;
 }
+
+/* ------------------------------------------------------------ flag / export */
+
+#actions {
+  position: absolute;
+  right: 8px;
+  bottom: calc(min(31vh, 250px) + env(safe-area-inset-bottom, 0px) + 10px);
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 6px;
+}
+#actions button {
+  font: 700 9px var(--mono);
+  letter-spacing: 0.1em;
+  color: var(--ink);
+  background: rgba(8, 8, 10, 0.82);
+  border: 1px solid var(--hair);
+  border-radius: 0;
+  padding: 7px 10px;
+  cursor: pointer;
+}
+#flag {
+  min-width: 64px;
+  padding: 11px 14px !important;
+  border-color: var(--red) !important;
+  color: #fff;
+}
+#flag:active, #flag.hit { background: rgba(255, 59, 48, 0.45); }
+#export:disabled { opacity: 0.35; cursor: default; }
+#export.ready { border-color: var(--green); color: var(--green); }
+
+#toast {
+  position: absolute;
+  left: 50%;
+  top: 40%;
+  transform: translateX(-50%);
+  padding: 7px 12px;
+  background: rgba(8, 8, 10, 0.9);
+  border: 1px solid var(--red);
+  font-weight: 700;
+  white-space: nowrap;
+  opacity: 0;
+  transition: opacity 0.25s;
+  pointer-events: none;
+}
+#toast.show { opacity: 1; }
+#stage.flash #fx { box-shadow: inset 0 0 0 3px var(--red); }

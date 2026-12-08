@@ -33,7 +33,7 @@ export class Tracker {
     this.onConfirm = onConfirm;
     this.tracks = [];
     this.lost = []; // recently dropped tracks, for re-identification
-    this.counters = { veh: 0, ped: 0, obj: 0, bio: 0, host: 0 };
+    this.counters = { veh: 0, ped: 0, obj: 0, bio: 0, host: 0, op: 0 };
     this.identified = 0;
   }
 
@@ -173,7 +173,7 @@ export class Tracker {
 
   confirm(t, now) {
     this.counters[t.kind]++;
-    this.identified++;
+    if (t.kind !== 'op') this.identified++; // your own hand doesn't count
     t.id = this.counters[t.kind];
     t.confirmedAt = now;
     this.onConfirm?.(t);

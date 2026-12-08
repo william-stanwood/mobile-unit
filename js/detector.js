@@ -23,6 +23,19 @@ const CLASS_MAP = {
   'cell phone': { kind: 'host', short: 'HANDSET', cls: 'HANDSET' },
 };
 
+// Is this "person" box really the operator's hand or arm? COCO's "person"
+// covers any body part, so a hand near the lens comes back as a person.
+// box: normalised [x, y, w, h]; aspect: frame height / width in pixels.
+export function isOperator(box, aspect, o) {
+  const [x, y, w, h] = box;
+  const area = w * h;
+  const edge = x < o.edge || y < o.edge || x + w > 1 - o.edge || y + h > 1 - o.edge;
+  const upright = (h * aspect) / w > o.uprightRatio;
+  if (area >= o.bigArea) return true;
+  if (upright) return false;
+  return area >= o.area || (edge && area >= o.edgeArea);
+}
+
 export async function loadDetector(base) {
   const tf = window.tf;
   const cocoSsd = window.cocoSsd;

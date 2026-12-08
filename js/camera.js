@@ -33,7 +33,7 @@ export async function startClip(video, file) {
   video.playsInline = true;
   await video.play();
   await ready(video);
-  return { kind: 'clip', label: `CLIP ${video.videoWidth}X${video.videoHeight}` };
+  return { kind: 'clip', name: file.name, label: `CLIP ${video.videoWidth}X${video.videoHeight}` };
 }
 
 function ready(video) {

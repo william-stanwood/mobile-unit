@@ -12,6 +12,16 @@ export const CONFIG = {
     inputWidth: 416, // frames are downscaled to this width before detection
   },
 
+  // A "person" box that is big, or wide and pressed against the frame edge,
+  // is your own hand or arm, not a pedestrian. Areas are fractions of the frame.
+  operator: {
+    bigArea: 0.3,        // anything this big is the operator, whatever its shape
+    area: 0.1,           // not-upright boxes at least this big
+    edgeArea: 0.04,      // not-upright boxes touching an edge, at least this big
+    edge: 0.02,          // how close to the edge counts as touching it
+    uprightRatio: 1.7,   // height / width (in pixels) above which it looks like a standing body
+  },
+
   confirmHits: 5,      // detections in a row before a track gets an ID
   trackTimeoutMs: 900, // drop a track after this long unseen
   recentReads: 6,      // thumbnails kept in the RECENT READS strip

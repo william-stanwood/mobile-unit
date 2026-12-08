@@ -308,7 +308,7 @@ function describeTrack(t, host) {
     const n = 6;
     const filled = Math.min(n, Math.round((t.hits / 5) * n));
     return {
-      theme: t.kind === 'host' ? 'red' : t.kind === 'bio' ? 'green' : 'white',
+      theme: t.kind === 'host' || t.kind === 'op' ? 'red' : t.kind === 'bio' ? 'green' : 'white',
       title: `${t.short} // ACQUIRING`,
       rows: [['LOCK', '▮'.repeat(filled) + '▯'.repeat(n - filled)]],
       born: t.born,
@@ -328,6 +328,13 @@ function describeTrack(t, host) {
           ['ID', `${level} // ${t.score.toFixed(2)}`],
           ['PLATE', '▮▮▮▮▮▮ MASKED'],
         ],
+        born: t.confirmedAt,
+      };
+    case 'op':
+      return {
+        theme: 'red',
+        title: 'HOST // OPERATOR',
+        rows: [['CLASS', 'HAND // ARM'], ['STATE', t.moving ? 'ACTIVE' : 'STEADY'], ['ID', 'EXCLUDED']],
         born: t.confirmedAt,
       };
     case 'ped':

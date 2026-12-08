@@ -1,6 +1,7 @@
 import { CONFIG } from './config.js';
 import { startCamera, startClip } from './camera.js';
-import { loadDetector } from './detector.js';
+import { loadDetector, isOperator } from './detector.js';
+import { FlagStore, buildExport } from './flags.js';
 import { Frame, analyzeScene, boxColour } from './analyze.js';
 import { Tracker } from './tracker.js';
 import { HostId } from './host.js';
@@ -91,7 +92,7 @@ async function engage(open) {
 const MODES = ['AUTO', 'CABIN', 'STREET'];
 let lastTap = 0;
 $('#stage').addEventListener('pointerup', (e) => {
-  if (!engaged || e.target.closest('#bottom, #topbar')) return;
+  if (!engaged || e.target.closest('#bottom, #topbar, #actions')) return;
   if (e.timeStamp - lastTap < 350) {
     state.mode = MODES[(MODES.indexOf(state.mode) + 1) % MODES.length];
     lastTap = 0;
@@ -127,6 +128,10 @@ async function detectLoop() {
     if (document.hidden || video.readyState < 2) continue;
     if (!frame.capture(video)) continue;
     const now = performance.now();
+    // A flag grabs the full-resolution frame here, at the same instant as the
+    // detector's copy, so the saved boxes line up with the saved picture.
+    const grab = flagRequested ? grabFrame() : null;
+    flagRequested = false;
 
     if (detector) {
       let dets = [];
@@ -135,13 +140,21 @@ async function detectLoop() {
       } catch (e) {
         console.warn(e);
       }
-      for (const d of dets) if (d.kind === 'veh') d.colour = boxColour(frame, d.box);
+      const aspect = frame.h / frame.w;
+      for (const d of dets) {
+        if (d.kind === 'ped' && isOperator(d.box, aspect, CONFIG.operator)) {
+          Object.assign(d, { kind: 'op', short: 'OPERATOR', cls: 'HAND // ARM' });
+        }
+        if (d.kind === 'veh') d.colour = boxColour(frame, d.box);
+      }
+      if (grab) saveFlag(grab, dets);
       const t = performance.now();
       const gap = Math.max(1, t - last);
       last = t;
       detInterval = detInterval ? detInterval * 0.9 + gap * 0.1 : gap;
       tracker.update(dets, now, detInterval);
     } else {
+      if (grab) saveFlag(grab, []);
       await sleep(150); // scene cues only, no need to spin
     }
 
@@ -151,6 +164,164 @@ async function detectLoop() {
       updateSceneCues(state.scene);
     }
   }
+}
+
+// ---------------------------------------------------------------- flag & export
+
+let flags = null;
+let flagRequested = false;
+let exportZip = null; // { blob, name, count } once packed, waiting for a tap to save
+
+new FlagStore()
+  .init()
+  .then((s) => {
+    flags = s;
+    updateExportButton();
+  })
+  .catch((e) => console.warn('flag storage unavailable', e));
+
+$('#flag').addEventListener('click', requestFlag);
+$('#export').addEventListener('click', onExportTap);
+addEventListener('keydown', (e) => {
+  if (!engaged || e.target.closest?.('input, textarea')) return;
+  if (e.key === 'f' || e.key === 'F') requestFlag();
+  if (e.key === ' ' && source?.kind === 'clip') {
+    e.preventDefault();
+    video.paused ? video.play() : video.pause();
+    toast(video.paused ? 'CLIP PAUSED // F TO FLAG' : 'CLIP PLAYING');
+  }
+});
+
+function requestFlag() {
+  if (!engaged) return;
+  if (!flags) return toast('FLAG STORAGE UNAVAILABLE');
+  flagRequested = true;
+  toast('FLAGGING...'); // replaced by the saved message after the next detection pass
+  const btn = $('#flag');
+  btn.classList.add('hit');
+  $('#stage').classList.add('flash');
+  setTimeout(() => {
+    btn.classList.remove('hit');
+    $('#stage').classList.remove('flash');
+  }, 180);
+}
+
+function grabFrame() {
+  const c = document.createElement('canvas');
+  c.width = video.videoWidth;
+  c.height = video.videoHeight;
+  c.getContext('2d').drawImage(video, 0, 0);
+  return {
+    canvas: c,
+    time: new Date().toISOString(),
+    clipTime: source?.kind === 'clip' ? Math.round(video.currentTime * 100) / 100 : null,
+  };
+}
+
+const HUD_NAMES = { op: 'OPERATOR', ped: 'PEDESTRIAN' };
+
+async function saveFlag(grab, dets) {
+  const { canvas: c } = grab;
+  const jpeg = await new Promise((r) => c.toBlob(r, 'image/jpeg', 0.9));
+  try {
+    await flags.add({
+      jpeg,
+      width: c.width,
+      height: c.height,
+      time: grab.time,
+      source: source.kind,
+      clip: source.kind === 'clip' ? source.name : null,
+      clipTime: grab.clipTime,
+      scene: { mode: state.mode, interior: state.interior },
+      dets: dets.map((d) => ({
+        coco: d.coco,
+        hud: HUD_NAMES[d.kind] || d.short,
+        score: Math.round(d.score * 1000) / 1000,
+        bbox: [d.box[0] * c.width, d.box[1] * c.height, d.box[2] * c.width, d.box[3] * c.height].map(
+          (v) => Math.round(v * 10) / 10,
+        ),
+      })),
+    });
+    exportZip = null; // a new flag makes any packed ZIP stale
+    toast(`FLAGGED // ${String(flags.count).padStart(4, '0')} SAVED ON DEVICE`);
+  } catch (e) {
+    console.warn(e);
+    toast('FLAG FAILED // STORAGE FULL?');
+  }
+  updateExportButton();
+}
+
+function updateExportButton() {
+  const btn = $('#export');
+  const n = flags?.count ?? 0;
+  btn.disabled = n === 0;
+  btn.classList.toggle('ready', !!exportZip);
+  btn.textContent = exportZip ? 'SAVE ZIP ↓' : `EXPORT ${String(n).padStart(2, '0')}`;
+}
+
+// Two taps: the first packs the ZIP, the second saves it. iOS only opens the
+// share sheet straight from a tap, and packing can take longer than it allows.
+async function onExportTap() {
+  if (!flags?.count) return;
+  if (!exportZip) {
+    const btn = $('#export');
+    btn.disabled = true;
+    btn.textContent = 'PACKING...';
+    try {
+      const records = await flags.all();
+      const blob = await buildExport(records);
+      const d = new Date();
+      const stamp = `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}-${pad2(d.getHours())}${pad2(d.getMinutes())}`;
+      exportZip = { blob, name: `mobile-unit-flags-${stamp}.zip`, count: records.length };
+      toast(`${records.length} FLAGS PACKED // TAP SAVE ZIP`);
+    } catch (e) {
+      console.warn(e);
+      toast('EXPORT FAILED');
+    }
+    updateExportButton();
+    return;
+  }
+
+  const { blob, name, count } = exportZip;
+  const file = new File([blob], name, { type: 'application/zip' });
+  let saved = false;
+  if (matchMedia('(pointer: coarse)').matches && navigator.canShare?.({ files: [file] })) {
+    try {
+      await navigator.share({ files: [file] }); // AirDrop, Files, Mail...
+      saved = true;
+    } catch (e) {
+      if (e.name === 'AbortError') return; // closed the share sheet: keep everything
+      console.warn(e);
+    }
+  }
+  if (!saved) {
+    const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(file), download: name });
+    document.body.append(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+    saved = true;
+  }
+  // Give the save a moment to start before asking about deleting.
+  setTimeout(async () => {
+    if (confirm(`Delete the ${count} flagged frames from this device? They're in ${name}.`)) {
+      await flags.clear();
+      exportZip = null;
+      toast('FLAGS CLEARED');
+    }
+    updateExportButton();
+  }, 800);
+}
+
+const pad2 = (n) => String(n).padStart(2, '0');
+
+let toastTimer = 0;
+function toast(msg) {
+  const el = $('#toast');
+  el.textContent = msg;
+  el.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => el.classList.remove('show'), 1600);
 }
 
 function onConfirm(t) {
