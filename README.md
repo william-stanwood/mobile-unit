@@ -39,7 +39,7 @@ npm start                        # serves on http://localhost:8080 (tools/serve.
 npx cloudflared tunnel --url http://localhost:8080
 ```
 
-Open the `https://….trycloudflare.com` address it prints on your phone. (`npx localtunnel --port 8080` works too.) Served this way the page is cross-origin isolated, so the detector can use several threads on the phone too (see below); the live GitHub Pages site can't do that.
+Open the `https://….trycloudflare.com` address it prints on your phone. (`npx localtunnel --port 8080` works too.) Served this way the page is cross-origin isolated, so on Android Chrome the detector can use several threads too (see below; Safari may not accept the `credentialless` setting, in which case it just runs on one thread as before). The live GitHub Pages site can't send these headers.
 
 **2. Same Wi-Fi with a trusted certificate.**
 
