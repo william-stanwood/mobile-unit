@@ -698,7 +698,7 @@ test('?voicepack: recorded clips say the fixed lines, leaning toward the car; ot
   // The recorder's dry run lists the same lines and sends nothing.
   const dry = require('node:child_process').execFileSync(process.execPath, [path.join(__dirname, '..', 'tools', 'make_voicepack.mjs'), '--dry-run']).toString();
   assert.match(dry, new RegExp(`^${lines.length} lines`, 'm'));
-  assert.match(dry, /^car-left\.mp3\tcar, left$/m);
+  assert.match(dry, /^car-left\.(mp3|wav)\tcar, left$/m); // wav when NIM has no ffmpeg to compress it
 
   const pack = { name: 'Test Butler', clips: { 'car, left': 'car-left.wav', 'Camera on': 'camera-on.wav' } };
   const routes = [['**/voice/**', (route) => {
