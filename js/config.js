@@ -14,6 +14,7 @@ const RIGS = {
   pi: { hud: '', panel: '', hudscale: '2', detfps: 'auto', imu: 'serial', autostart: '', native: '' },
   ear: { voice: '', listen: '', cue: '', autostart: '', native: '', detfps: 'auto', nodraw: '' },
 };
+const THEMES = ['holo', 'unit', 'visor'];
 for (const [k, v] of Object.entries(RIGS[params.get('rig')] || {})) if (!params.has(k)) params.set(k, v);
 
 export const CONFIG = {
@@ -87,6 +88,10 @@ export const CONFIG = {
     // camera within a few seconds (main.js approachCheck). Opt-in: walking
     // toward a parked car looms the same way.
     approach: params.has('approach'),
+    // ?voicepack=NAME: speak the fixed lines with the recorded clips in
+    // voice/NAME/ (js/voice.js, tools/make_voicepack.mjs). A name only, so it
+    // can't point anywhere but that folder.
+    pack: /^[a-z0-9_-]{1,40}$/i.test(params.get('voicepack') || '') ? params.get('voicepack') : null,
     lang: navigator.language || 'en-US',
   },
   display: {
@@ -151,12 +156,14 @@ export const CONFIG = {
     // Head motion from an IMU on the glasses frame over USB serial (js/imu.js).
     imu: params.get('imu') === 'serial' ? 'serial' : null,
     imuAxes: params.get('imuaxes'),
-    // 'holo': cyan holographic look (default). 'unit': the original red/black
-    // surveillance look. ?theme=unit or ?theme=holo, or the STYLE button on the
-    // boot screen (remembered on this device).
-    theme: ['holo', 'unit'].includes(params.get('theme'))
+    // 'holo': cyan holographic look (the phone default). 'visor': no boxes,
+    // rings and floating type (the glasses default: ?hud, ?rig=pi). 'unit':
+    // the original red/black surveillance look. ?theme=NAME, or the STYLE
+    // button on the boot screen (remembered on this device, phone only).
+    theme: THEMES.includes(params.get('theme'))
       ? params.get('theme')
-      : localStorage.getItem('mu-theme') === 'unit' ? 'unit' : 'holo',
+      : params.has('hud') ? 'visor'
+      : THEMES.includes(localStorage.getItem('mu-theme')) ? localStorage.getItem('mu-theme') : 'holo',
   },
 
   units: params.get('units') === 'metric' ? 'metric' : 'imperial',

@@ -4,7 +4,19 @@ A phone web app that opens the rear camera and draws a sci-fi, surveillance-styl
 
 <img src="docs/holo-street.jpg" width="300" alt="The holographic HUD over a street scene: pedestrian cards, a rotating centre reticle with a detector-rate gauge, sky and tree tags">
 
-Two looks: **HOLO** (default), a cyan holographic style with rotating ring reticles, chamfered glowing panels and segmented gauges, and **MOBILE UNIT**, the original red-and-black surveillance style. Switch with the STYLE button on the boot screen (remembered on the device), `?theme=unit` / `?theme=holo`, or `T` on a keyboard.
+Three looks:
+
+- **HOLO** (the phone default): a cyan holographic style with rotating ring reticles, chamfered glowing panels and segmented gauges.
+- **VISOR** (the glasses default, `?hud` and `?rig=pi`): made for see-through glasses, where black is clear and anything lit floats over the world. It has no boxes or panels at all:
+  - Things are marked with rings that close in when they lock, and labels are floating type on a thin spine and rule.
+  - The centre is a small turning pip with a ring around it. The detector rate and speed are curved gauges on that ring.
+  - A heading tape curves across the top and slides as you turn.
+  - A chevron inside the ring points at each car, and turns orange and pulses when `?approach` marks it as closing in.
+  - Everything draws itself in over the first 1.4 s.
+  - The middle of your view is kept clear of labels.
+- **MOBILE UNIT**: the original red-and-black surveillance style.
+
+Switch with the STYLE button on the boot screen (holo, then mobile unit, then visor; remembered on the device), `?theme=holo|unit|visor`, or `T` on a keyboard.
 
 Everything runs in the browser. Detection runs on the phone and no frames are uploaded. The only frames ever saved are ones you flag, and they stay on the device until you export them. A test (`tests/privacy.test.js`) records every request during a live session with the real model and fails if anything goes anywhere but the pinned library files at load time, if `?weather` sends more than a location rounded to ~10 km, or if `?native` sends more than the frame's pixels to its own machine. Licence plates are never read. The detector finds them only so it can cover them: the HUD draws a solid black mask over each one, the same mask is burned into thumbnails and flagged frames, and the vehicle card shows `PLATE FOUND // MASKED`.
 
@@ -172,7 +184,7 @@ A good routine is to record a drive with the phone's camera app, then on your Ma
 | `?fast` | Use the 320-pixel YOLO model: about 1.7× quicker, worse on small or distant objects |
 | `?nogpu` | Run YOLO on WebAssembly even if the browser has WebGPU |
 | `?noworker` | On WebAssembly, run YOLO on the page's main thread instead of a worker (for comparison; the HUD stutters) |
-| `?theme=holo` / `?theme=unit` | Pick the style for this visit |
+| `?theme=holo` / `?theme=unit` / `?theme=visor` | Pick the style for this visit. Glasses mode (`?hud`) uses visor unless this is given |
 | `?hud` | **Glasses mode**: no video, black background, no scanlines or panels, larger and brighter type. Black is see-through on a beam splitter or birdbath, so only the HUD shows over the real world. `G` toggles it on a computer. |
 | `?flip=x` / `y` / `xy` | Mirror the whole screen, for a reflector that flips the image |
 | `?camflip=x` / `y` / `xy` | Undo a mirror in front of the camera (a periscope mirror flips its picture). Applied before detection, in saved frames and on screen. |
@@ -194,6 +206,7 @@ A good routine is to record a drive with the phone's camera app, then on your Ma
 | `?cue` | A short tone just before each spoken callout, panned to the side the thing is on (left ear for a car on the left), lower for vehicles, higher for pedestrians. Made with Web Audio on the device. For stereo speakers or earbuds. |
 | `?earcheck` | At start, says "Left ear" and beeps twice on the left, then the same on the right. A beep in the wrong ear means the speaker wires are swapped; silence on one side, a loose wire. `?rig=ear` does this by itself on its first start (then remembers), before any voice training. |
 | `?approach` | Off by default, for testing. A vehicle whose box is growing fast enough to reach the camera within about 3 seconds is called out at once, cutting in: "car approaching, left". It uses only how fast the box grows (time to contact = size / rate of growth, Lee 1976), so it needs no distance or speed, but walking briskly toward a parked car looms the same way: try it standing still at a kerb first. Once per approach. On screen, the car's card turns red and its status reads APPROACHING. |
+| `?voicepack=NAME` | Say the fixed lines (callouts, approach warnings, camera, power, start-up) with recorded clips from `voice/NAME/` instead of the device's synthesised voice. A clip leans toward the side the thing is on, so "car, left" comes mostly from the left ear. Lines the pack lacks, such as the time or a status report, still use the on-device voice, and so does everything if the pack doesn't load (the boot log says which). Make a pack once with [`tools/make_voicepack.mjs`](tools/make_voicepack.mjs) and an ElevenLabs API key (94 lines, about 1,700 characters). Only the lines' text goes to ElevenLabs, at recording time. When the glasses play the clips, they are local files and nothing is sent. |
 | `?nodraw` | No screen to look at: the HUD isn't drawn and the video is hidden (it keeps playing for the detector). Detection, tracking, RECENT READS and voice all keep running, so "what was that" still works. Voice training speaks its prompts ("Say flag, 1 of 3") and takes each sample only after the prompt has finished, so it needs no screen; with `?rig=ear` and no saved training it starts by itself. |
 | `?autostart` | Open the camera as soon as the page loads, without tapping ENGAGE: for a kiosk with no screen to tap, whose browser grants the camera without asking (a Chromium policy). A phone browser usually refuses, and the button stays. If the camera can't be opened (a glasses frame's kill switch is off), it says "Camera off" (with callouts on) and tries again every 3 seconds, then "Camera on". On any rig, a camera that drops out while running (switch flipped, cable pulled) is handled the same way: detection pauses, the boxes clear, and it comes back by itself. So is one that stays connected but stops sending pictures for 3 seconds (it says "Camera stalled", lets the camera go and opens it again), so the detector never keeps finding a car in a frozen frame. |
 | `?native` | Run the detector natively instead of in the browser: [`tools/native_detect.py`](tools/native_detect.py) runs the same model with the native ONNX Runtime on this machine, reached through `npm start -- --native 8081` (same origin; it listens on 127.0.0.1 only, keeps nothing, and frames never leave the machine). Same boxes, faster: 116 → 65 ms a pass on the 4-core test server, more on a Raspberry Pi where the model itself is most of the time. If the server was started with `--native` but the helper is still starting (a few seconds at power-up on a Pi), the page waits up to 15 s for it; otherwise it falls back to the browser, with a line in the boot log. Needs Python with numpy and onnxruntime. |
@@ -222,6 +235,7 @@ Plain HTML, CSS and JavaScript modules. There is no build step.
 ├── index.html        page skeleton: video, canvas, top bar, bottom panel, boot screen
 ├── tools/serve.mjs   local server with cross-origin isolation (multi-threaded detector)
 ├── tools/native_detect.py  native detector for ?native (Raspberry Pi), localhost only
+├── tools/make_voicepack.mjs  records a ?voicepack once with ElevenLabs (run with your own key)
 ├── sw.js             service worker: offline copy of the app, model and runtime (never frames)
 ├── manifest.webmanifest  home-screen install: full-screen, icons in icons/
 ├── css/hud.css       palette, layout, scanlines, grain, blinking REC
@@ -231,7 +245,7 @@ Plain HTML, CSS and JavaScript modules. There is no build step.
 ├── js/detector.js    picks the detector; COCO-SSD fallback; hand rule
 ├── js/yolo.js        YOLOv8n Open Images over ONNX Runtime Web: preprocessing, decode, NMS, class map
 ├── js/plates.js      plate masks for the HUD, thumbnails and flagged frames
-├── js/voice.js       spoken callouts (on-device voices) and spoken commands (on-device recognition)
+├── js/voice.js       spoken callouts (on-device voices or a recorded ?voicepack) and spoken commands (on-device recognition)
 ├── js/kws.js         trainable command spotter for browsers without on-device recognition: MFCC, DTW, voice activity
 ├── js/tracker.js     IoU tracking, IDs, re-identification, PARKED/MOVING
 ├── js/flags.js       flagged-frame storage (IndexedDB) and ZIP export
@@ -265,7 +279,7 @@ The suite opens the app in headless Chromium with a fake camera. Most tests stub
 
 ## Status
 
-Working, and covered by 69 automated tests (see above). Testing so far has been in headless and desktop Chromium, with fake cameras playing synthetic scenes and a real street photo, at a phone-sized viewport. There, the real YOLO model takes 180–200 ms a pass on single-threaded WebAssembly, and the HUD holds 60 fps because detection runs in a worker. Served with `npm start` (cross-origin isolated, 4 threads) it takes about 87 ms. It has not been run on a real iPhone yet, so the 15+ fps target from the brief is unverified. Check the `DET` figure in the CAM line on the phone.
+Working, and covered by 71 automated tests (see above). Testing so far has been in headless and desktop Chromium, with fake cameras playing synthetic scenes and a real street photo, at a phone-sized viewport. There, the real YOLO model takes 180–200 ms a pass on single-threaded WebAssembly, and the HUD holds 60 fps because detection runs in a worker. Served with `npm start` (cross-origin isolated, 4 threads) it takes about 87 ms. It has not been run on a real iPhone yet, so the 15+ fps target from the brief is unverified. Check the `DET` figure in the CAM line on the phone.
 
 ## Ideas for next
 

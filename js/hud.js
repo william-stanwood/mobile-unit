@@ -44,10 +44,33 @@ const HOLO = {
     key: '#c7955a', val: '#fff0d6', mark: '#ffbe50',
   },
 };
+// Visor style: made for glasses, where black is see-through and anything lit
+// floats over the world. No boxes or fills at all: thin glowing lines, rings
+// and floating type. Alerts (host, operator, a car closing in) turn orange.
+const VISOR = {
+  white: {
+    fill: 'rgba(0,0,0,0)', line: 'rgba(140,235,255,0.7)', title: '#dffbff',
+    key: '#74c8de', val: '#f0fdff', mark: 'rgba(150,240,255,0.95)',
+  },
+  green: {
+    fill: 'rgba(0,0,0,0)', line: 'rgba(120,255,210,0.6)', title: '#b4ffe6',
+    key: '#5cc4a2', val: '#e6fff6', mark: 'rgba(130,255,215,0.9)',
+  },
+  sky: {
+    fill: 'rgba(0,0,0,0)', line: 'rgba(160,200,255,0.6)', title: '#dbe7ff',
+    key: '#86a2d0', val: '#eef3ff', mark: 'rgba(170,205,255,0.9)',
+  },
+  red: {
+    fill: 'rgba(0,0,0,0)', line: 'rgba(255,150,60,0.9)', title: '#ffb066',
+    key: '#d99055', val: '#fff1e2', mark: '#ff9a3c',
+  },
+};
 const STYLES = {
   unit: { themes: THEMES, accent: '#ff3b30' },
   holo: { themes: HOLO, accent: '#4fd8ff' },
+  visor: { themes: VISOR, accent: '#8ff0ff' },
 };
+const VISOR_POWER_MS = 1400; // the rings draw themselves in when the camera starts
 const TAU = Math.PI * 2;
 const PAD = 6;
 const TITLE_H = 13;
@@ -124,8 +147,10 @@ export class Hud {
   }
 
   // 'unit': the red/black surveillance look. 'holo': cyan holographic.
+  // 'visor': no boxes, rings and floating type (the glasses default).
   setStyle(name) {
     this.style = STYLES[name] ? name : 'unit';
+    this.t0 = null; // visor power-up starts again
     this.T = STYLES[this.style].themes;
     this.accent = STYLES[this.style].accent;
   }
@@ -207,7 +232,9 @@ export class Hud {
         continue;
       }
       ctx.globalAlpha = alpha;
-      if (this.style === 'holo') {
+      if (this.style === 'visor') {
+        this.visorTarget(x0, y0, x1, y1, th.mark, t, now);
+      } else if (this.style === 'holo') {
         this.holoTarget(x0, y0, x1, y1, th.mark, t.id == null, now, t.born);
       } else {
         this.brackets(x0, y0, x1, y1, th.mark, t.id == null);
@@ -263,7 +290,11 @@ export class Hud {
 
     // Keep cards off the centre core and its DET readout (holo look), which
     // matters most in a small lens patch where everything is close together.
-    const avoid = this.panel ? [this.panelList(list, st.fov, now)] : this.style === 'holo' ? [{ x: cx - 75, y: cy - 40, w: 115, h: 80 }] : [];
+    this.t0 ??= now;
+    const avoid = this.panel
+      ? [this.panelList(list, st.fov, now)]
+      : this.style === 'holo' ? [{ x: cx - 75, y: cy - 40, w: 115, h: 80 }]
+      : this.style === 'visor' ? this.visorKeepClear(cx, cy) : [];
     this.layout(cards, avoid);
     this.lastCards = cards; // for tests
     for (const c of cards) this.card(c, now);
@@ -274,9 +305,11 @@ export class Hud {
       // No core in the panel layout: the list needs the room. A small centre
       // mark still shows where the camera points.
       ctx.globalAlpha = 0.7;
-      this.plus(cx, cy, this.accent);
+      if (this.style === 'visor') this.visorPip(cx, cy, now);
+      else this.plus(cx, cy, this.accent);
       ctx.globalAlpha = 1;
-    } else if (this.style === 'holo') this.core(cx, cy, now, st.gauges);
+    } else if (this.style === 'visor') this.visorFrame(cx, cy, now, st);
+    else if (this.style === 'holo') this.core(cx, cy, now, st.gauges);
     else this.crosshair(cx, cy);
     if (this.listening) {
       // Listening light: on whenever the microphone is in use.
@@ -285,6 +318,14 @@ export class Hud {
       ctx.font = `bold 8px ${MONO}`;
       ctx.textBaseline = 'bottom';
       ctx.fillText('\u25CF MIC // ON-DEVICE', 6, this.H - this.safeBottom - 6);
+      if (this.style === 'visor') {
+        // A small voice meter beside it: five bars breathing.
+        const bx = 6 + 18 * this.cw;
+        for (let i = 0; i < 5; i++) {
+          const h = 3 + 5 * Math.abs(Math.sin(now / 180 + i * 1.3));
+          ctx.fillRect(bx + i * 4, this.H - this.safeBottom - 9 - h / 2, 2, h);
+        }
+      }
       ctx.globalAlpha = 1;
     }
     if (clip) ctx.restore();
@@ -302,41 +343,53 @@ export class Hud {
     const top = this.safeTop + 4;
     const sy = top + 7; // strip baseline
     const line = this.T.white.line;
+    const visor = this.style === 'visor';
+    // Visor: the strip bends down at its ends, like the rim of a helmet.
+    const sag = visor ? (x) => 5 * ((x - (x0 + x1) / 2) / ((x1 - x0) / 2)) ** 2 : () => 0;
     ctx.globalAlpha = 1;
     ctx.strokeStyle = line;
     ctx.lineWidth = 1;
+    if (visor) {
+      ctx.shadowColor = this.accent;
+      ctx.shadowBlur = 6;
+    }
     ctx.beginPath();
-    ctx.moveTo(x0, sy + 0.5);
-    ctx.lineTo(x1, sy + 0.5);
+    ctx.moveTo(x0, sy + 0.5 + sag(x0));
+    for (let i = 1; i <= 24; i++) {
+      const x = x0 + (i / 24) * (x1 - x0);
+      ctx.lineTo(x, sy + 0.5 + sag(x));
+    }
     for (const f of [0, 0.25, 0.5, 0.75, 1]) {
       const x = Math.round(x0 + f * (x1 - x0)) + 0.5;
       const h = f === 0.5 ? 6 : 3;
-      ctx.moveTo(x, sy - h);
-      ctx.lineTo(x, sy + h);
+      ctx.moveTo(x, sy - h + sag(x));
+      ctx.lineTo(x, sy + h + sag(x));
     }
     ctx.stroke();
+    ctx.shadowBlur = 0;
     const marks = [];
     for (const e of list) {
       const x = x0 + clamp(e.nx, 0, 1) * (x1 - x0);
+      const y = sy + sag(x);
       const th = this.T[e.theme];
       ctx.globalAlpha = e.alpha;
       ctx.fillStyle = th.mark;
       ctx.beginPath();
       if (e.cue) {
-        ctx.moveTo(x, sy - 4); ctx.lineTo(x + 3, sy); ctx.lineTo(x, sy + 4); ctx.lineTo(x - 3, sy);
+        ctx.moveTo(x, y - 4); ctx.lineTo(x + 3, y); ctx.lineTo(x, y + 4); ctx.lineTo(x - 3, y);
       } else {
-        ctx.moveTo(x - 3, sy - 6); ctx.lineTo(x + 3, sy - 6); ctx.lineTo(x, sy - 1);
+        ctx.moveTo(x - 3, y - 6); ctx.lineTo(x + 3, y - 6); ctx.lineTo(x, y - 1);
       }
       ctx.fill();
       if (e.moving) {
         const d = e.vx >= 0 ? 1 : -1;
-        ctx.fillRect(Math.min(x, x + d * 6), sy + 2, 6, 1);
+        ctx.fillRect(Math.min(x, x + d * 6), y + 2, 6, 1);
       }
       marks.push(Math.round(x));
     }
 
     list.sort((a, b) => (a.theme === 'red') - (b.theme === 'red') || b.size - a.size);
-    const ly = sy + 10;
+    const ly = sy + (visor ? 15 : 10);
     const maxRows = Math.max(1, Math.floor((this.H - this.safeBottom - 16 - ly) / (LINE_H + 1)));
     const chars = Math.max(8, Math.floor((x1 - x0 - 8) / this.cw));
     const rows = list.length > maxRows ? list.slice(0, maxRows - 1) : list;
@@ -359,8 +412,13 @@ export class Hud {
     out.forEach((r, i) => {
       ctx.globalAlpha = r.alpha;
       ctx.fillStyle = r.theme === 'white' ? this.T.white.val : this.T[r.theme].title;
+      if (visor) {
+        ctx.shadowColor = this.T[r.theme].mark;
+        ctx.shadowBlur = 5;
+      }
       ctx.fillText(r.text, x0 + 4, ly + i * (LINE_H + 1));
     });
+    ctx.shadowBlur = 0;
     ctx.globalAlpha = 1;
     this.lastPanel = { rows: out, marks }; // for tests
     return { x: x0, y: top - 4, w: Math.max(w, x1 - x0), h: ly - top + 4 + h };
@@ -420,9 +478,12 @@ export class Hud {
     const ctx = this.ctx;
     const th = this.T[c.theme];
     const holo = this.style === 'holo';
+    const visor = this.style === 'visor';
     ctx.globalAlpha = c.alpha ?? 1;
 
-    if (c.mode === 'leader') {
+    if (visor) {
+      this.visorCallout(c, th, now);
+    } else if (c.mode === 'leader') {
       ctx.strokeStyle = th.line;
       ctx.lineWidth = 1;
       ctx.beginPath();
@@ -431,7 +492,9 @@ export class Hud {
       ctx.stroke();
     }
 
-    if (holo) {
+    if (visor) {
+      // drawn above: no panel
+    } else if (holo) {
       this.holoPanel(c, th);
     } else {
       ctx.fillStyle = this.glass ? '#000' : th.fill; // black is see-through on a reflector
@@ -462,12 +525,20 @@ export class Hud {
     ctx.font = `bold 9px ${MONO}`;
     ctx.fillStyle = th.title;
     const title = take(c.title);
+    // Visor type floats on nothing: over a phone's video a dark halo keeps it
+    // readable; on glasses (black is see-through) a glow in its own colour.
+    const glow = (colour) => {
+      if (!visor) return;
+      ctx.shadowColor = this.glass ? colour : 'rgba(0,0,0,0.9)';
+      ctx.shadowBlur = this.glass ? 5 : 3;
+    };
     if (holo) {
       ctx.shadowColor = th.mark;
       ctx.shadowBlur = 6;
     }
+    glow(th.mark);
     ctx.fillText(title, c.x + PAD, c.y + PAD);
-    ctx.shadowBlur = 0;
+    if (!visor) ctx.shadowBlur = 0;
     if (title.length < c.title.length) cursor = [c.x + PAD + title.length * this.cwTitle, c.y + PAD];
 
     ctx.font = `8px ${MONO}`;
@@ -486,6 +557,7 @@ export class Hud {
       ctx.fillText(v, c.x + PAD + KEY_W * this.cw, y);
       if (v.length < val.length) cursor = [c.x + PAD + (KEY_W + v.length) * this.cw, y];
     });
+    ctx.shadowBlur = 0;
     if (cursor && Math.floor(now / 120) % 2) {
       ctx.fillStyle = th.val;
       ctx.fillRect(cursor[0], cursor[1], this.cw * 0.8, 8);
@@ -774,6 +846,285 @@ export class Hud {
     if (g.speed != null) gauge(1, g.speed / 80, 'SPD', `${Math.round(g.speed)} ${g.speedUnit || ''}`.trim());
     ctx.shadowBlur = 0;
     ctx.globalAlpha = 1;
+  }
+
+  // ---- visor style ----
+
+  // The places cards must not cover: the reticle, and the two gauges beside it.
+  visorKeepClear(cx, cy) {
+    const R = this.visorRadius();
+    return [
+      { x: cx - 30, y: cy - 30, w: 60, h: 60 },
+      { x: cx - R - 64, y: cy - 16, w: 62, h: 32 },
+      { x: cx + R + 2, y: cy - 16, w: 62, h: 32 },
+    ];
+  }
+
+  visorRadius() {
+    return clamp(Math.min(this.W, this.H - this.safeTop - this.safeBottom) * 0.3, 44, 120);
+  }
+
+  // How far the power-up has got, 0..1 (eased).
+  visorPower(now) {
+    const p = clamp((now - (this.t0 ?? now)) / VISOR_POWER_MS, 0, 1);
+    return 1 - (1 - p) ** 3;
+  }
+
+  // An arc that draws itself in during the power-up.
+  visorArc(x, y, r, a0, a1, p) {
+    const ctx = this.ctx;
+    ctx.beginPath();
+    ctx.arc(x, y, r, a0, a0 + (a1 - a0) * p);
+    ctx.stroke();
+  }
+
+  // The small centre mark: a pip and four slowly turning arc segments. Kept
+  // tiny on purpose: the middle of your view is for the world.
+  visorPip(x, y, now) {
+    const ctx = this.ctx;
+    const t = now / 1000;
+    ctx.strokeStyle = this.accent;
+    ctx.fillStyle = this.accent;
+    ctx.shadowColor = this.accent;
+    ctx.shadowBlur = 6;
+    ctx.lineWidth = 1;
+    for (let i = 0; i < 4; i++) {
+      const a = t * 0.25 + (i * TAU) / 4 + 0.35;
+      ctx.beginPath();
+      ctx.arc(x, y, 12, a, a + 0.75);
+      ctx.stroke();
+    }
+    ctx.beginPath();
+    ctx.arc(x, y, 1.6, 0, TAU);
+    ctx.fill();
+    ctx.shadowBlur = 0;
+  }
+
+  // Centre of the visor: the pip, a thin ring with a horizon either side, the
+  // detector and speed as curved gauges on the ring, a heading tape on an arc
+  // above, and a chevron just inside the ring pointing at each vehicle (orange and
+  // pulsing when one is closing in). All of it draws itself in at the start.
+  visorFrame(x, y, now, st) {
+    const ctx = this.ctx;
+    const c = this.accent;
+    const p = this.visorPower(now);
+    const R = this.visorRadius();
+    const t = now / 1000;
+    ctx.save();
+    ctx.strokeStyle = c;
+    ctx.fillStyle = c;
+    ctx.shadowColor = c;
+    ctx.shadowBlur = 8;
+    ctx.globalAlpha = 0.9 * p;
+    this.visorPip(x, y, now);
+    ctx.shadowBlur = 8;
+
+    // Power-up: one ring sweeps out from the centre and fades.
+    if (p < 1) {
+      ctx.globalAlpha = 0.8 * (1 - p);
+      ctx.lineWidth = 1.5;
+      this.visorArc(x, y, R * (0.3 + 1.2 * p), 0, TAU, 1);
+    }
+
+    // Thin outer ring in four quarters, gaps left and right for the gauges,
+    // turning very slowly.
+    ctx.globalAlpha = 0.35 * p;
+    ctx.lineWidth = 0.75;
+    for (const [a0, a1] of [[-1.25, -0.35], [0.35, 1.25], [Math.PI - 1.25, Math.PI - 0.35], [Math.PI + 0.35, Math.PI + 1.25]]) {
+      this.visorArc(x, y, R + 8, a0 + t * 0.03, a1 + t * 0.03, p);
+    }
+    // Horizon: short lines either side of the ring.
+    ctx.globalAlpha = 0.6 * p;
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(x - 30, y); ctx.lineTo(x - 22, y);
+    ctx.moveTo(x + 22, y); ctx.lineTo(x + 30, y);
+    ctx.stroke();
+
+    // Curved gauges on the ring: detector rate left, speed right.
+    const g = st.gauges || {};
+    const gauge = (side, frac, label, value) => {
+      const n = 16;
+      const lit = Math.round(clamp(frac, 0, 1) * n * p);
+      const mid = side < 0 ? Math.PI : 0;
+      const span = 0.9;
+      ctx.lineWidth = 2.5;
+      for (let i = 0; i < n; i++) {
+        // Fills from the bottom up on both sides.
+        const f = i / n;
+        const a = side < 0 ? mid - span / 2 + (1 - f) * span : mid + span / 2 - (1 - f) * span;
+        const a2 = side < 0 ? a - span / n + 0.02 : a + span / n - 0.02;
+        ctx.globalAlpha = (i < lit ? 0.95 : 0.15) * p;
+        ctx.beginPath();
+        ctx.arc(x, y, R, Math.min(a, a2), Math.max(a, a2));
+        ctx.stroke();
+      }
+      ctx.globalAlpha = 0.9 * p;
+      ctx.shadowBlur = 4;
+      ctx.textBaseline = 'middle';
+      ctx.textAlign = side < 0 ? 'right' : 'left';
+      ctx.font = `7px ${MONO}`;
+      ctx.fillText(label, x + side * (R + 8), y - 7);
+      ctx.font = `bold 9px ${MONO}`;
+      ctx.fillText(value, x + side * (R + 8), y + 5);
+      ctx.textAlign = 'left';
+      ctx.shadowBlur = 8;
+    };
+    gauge(-1, (g.det ?? 0) / 30, 'DET', g.det != null ? `${Math.round(g.det)} FPS` : '--');
+    gauge(1, (g.speed ?? 0) / 80, 'SPD', g.speed != null ? `${Math.round(g.speed)} ${g.speedUnit || ''}`.trim() : '--');
+
+    // Heading tape on an arc above the ring: ticks every 5 degrees, a label
+    // every 30; it slides as you turn. No compass: plain ticks and HDG --.
+    const top = this.safeTop + 18;
+    const Rt = Math.max(R * 2.2, (y - top) * 1.6);
+    const cyT = top + Rt;
+    const spanDeg = 50; // degrees of heading shown either side
+    const spanA = Math.min(0.5, (this.W * 0.36) / Rt);
+    const hdg = g.heading;
+    ctx.globalAlpha = 0.5 * p;
+    ctx.lineWidth = 0.75;
+    this.visorArc(x, cyT, Rt, -Math.PI / 2 - spanA * p, -Math.PI / 2 + spanA * p, 1);
+    ctx.beginPath();
+    const base = hdg == null ? 0 : hdg;
+    const labels = [];
+    for (let d = Math.ceil((base - spanDeg) / 5) * 5; d <= base + spanDeg; d += 5) {
+      const a = -Math.PI / 2 + ((d - base) / spanDeg) * spanA;
+      if (Math.abs(a + Math.PI / 2) > spanA * p) continue;
+      const len = d % 30 === 0 ? 6 : 3;
+      ctx.moveTo(x + Math.cos(a) * Rt, cyT + Math.sin(a) * Rt);
+      ctx.lineTo(x + Math.cos(a) * (Rt + len), cyT + Math.sin(a) * (Rt + len));
+      if (hdg != null && d % 30 === 0) labels.push([a, d]);
+    }
+    ctx.stroke();
+    ctx.globalAlpha = 0.85 * p;
+    ctx.font = `7px ${MONO}`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'bottom';
+    const names = { 0: 'N', 90: 'E', 180: 'S', 270: 'W' };
+    for (const [a, d] of labels) {
+      const n = ((d % 360) + 360) % 360;
+      ctx.fillText(names[n] ?? String(n), x + Math.cos(a) * (Rt + 8), cyT + Math.sin(a) * (Rt + 8));
+    }
+    // Pointer and readout at the middle.
+    ctx.font = `bold 8px ${MONO}`;
+    ctx.textBaseline = 'top';
+    ctx.fillText(hdg == null ? 'HDG --' : `${String(Math.round(hdg) % 360).padStart(3, '0')}°`, x, top + 3);
+    ctx.beginPath();
+    ctx.moveTo(x - 3, top - 4); ctx.lineTo(x + 3, top - 4); ctx.lineTo(x, top);
+    ctx.fill();
+    ctx.textAlign = 'left';
+
+    // Vehicle chevrons on the ring.
+    const chevrons = [];
+    for (const tr of st.tracks || []) {
+      if (tr.kind !== 'veh' || tr.id == null || !tr.screen) continue;
+      const [a0, b0, a1, b1] = tr.screen;
+      const dx = (a0 + a1) / 2 - x;
+      const dy = (b0 + b1) / 2 - y;
+      if (Math.hypot(dx, dy) < R) continue; // inside the ring: the target ring is enough
+      const a = Math.atan2(dy, dx);
+      const hot = !!tr.approaching;
+      const r = R - 9 + (hot ? 2 * Math.sin(now / 90) : 0); // inside the ring, clear of the gauge labels
+      ctx.save();
+      ctx.translate(x + Math.cos(a) * r, y + Math.sin(a) * r);
+      ctx.rotate(a);
+      ctx.fillStyle = hot ? this.T.red.mark : c;
+      ctx.shadowColor = ctx.fillStyle;
+      ctx.globalAlpha = (hot ? 0.95 : 0.6) * p;
+      ctx.beginPath();
+      ctx.moveTo(5, 0); ctx.lineTo(-2, -4); ctx.lineTo(0, 0); ctx.lineTo(-2, 4);
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+      chevrons.push({ id: tr.id, angle: a, hot });
+    }
+    ctx.restore();
+    this.lastVisor = { power: p, chevrons }; // for tests
+  }
+
+  // Target: four arc pieces of a ring around the thing, no box. While it is
+  // being acquired the pieces spin in from a wider ring; a car closing in gets
+  // a second ring that pulses outward.
+  visorTarget(x0, y0, x1, y1, colour, t, now) {
+    const ctx = this.ctx;
+    const cx = (x0 + x1) / 2;
+    const cy = (y0 + y1) / 2;
+    const rx = Math.max(6, (x1 - x0) / 2);
+    const ry = Math.max(6, (y1 - y0) / 2);
+    const pending = t.id == null;
+    const since = now - (pending ? t.born ?? now : t.confirmedAt ?? now);
+    const lock = pending ? 0.35 + 0.25 * Math.sin(now / 160) : clamp(since / 350, 0, 1);
+    const grow = pending ? 1.25 : 1.25 - 0.25 * lock; // closes in when it locks
+    const spin = pending ? now / 300 : (1 - lock) * 2;
+    ctx.strokeStyle = colour;
+    ctx.fillStyle = colour;
+    ctx.shadowColor = colour;
+    ctx.shadowBlur = 7;
+    ctx.lineWidth = pending ? 1 : 1.4;
+    for (let i = 0; i < 4; i++) {
+      const a = spin + Math.PI / 4 + (i * TAU) / 4 - 0.45;
+      ctx.beginPath();
+      ctx.ellipse(cx, cy, rx * grow, ry * grow, 0, a, a + 0.9);
+      ctx.stroke();
+    }
+    if (t.approaching) {
+      const k = (now % 900) / 900;
+      const a = ctx.globalAlpha;
+      ctx.globalAlpha = a * (1 - k);
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.ellipse(cx, cy, rx * (1.05 + 0.35 * k), ry * (1.05 + 0.35 * k), 0, 0, TAU);
+      ctx.stroke();
+      ctx.globalAlpha = a;
+    }
+    ctx.beginPath();
+    ctx.arc(cx, cy, 1.5, 0, TAU);
+    ctx.fill();
+    ctx.shadowBlur = 0;
+  }
+
+  // A card with no panel: a thin spine down its left side, a rule under the
+  // title that runs past the text, and a leader with an elbow back to what it
+  // is about.
+  visorCallout(c, th, now) {
+    const ctx = this.ctx;
+    const { x, y, w, h } = c;
+    const ruleY = y + PAD + TITLE_H - 2.5;
+    ctx.strokeStyle = th.line;
+    ctx.fillStyle = th.mark;
+    ctx.shadowColor = this.glass ? th.mark : 'rgba(0,0,0,0.9)';
+    ctx.shadowBlur = this.glass ? 6 : 3;
+    ctx.lineWidth = 1;
+    // Rule grows across when the card appears.
+    const grow = c.born != null ? clamp((now - c.born) / 250, 0, 1) : 1;
+    ctx.beginPath();
+    ctx.moveTo(x + 1, ruleY);
+    ctx.lineTo(x + 1 + (w - 1) * grow, ruleY);
+    ctx.moveTo(x + 1, y + 2);
+    ctx.lineTo(x + 1, y + h - 2);
+    ctx.stroke();
+    ctx.fillRect(x, y + 1, 2, 5); // bright tick at the top of the spine
+    ctx.fillRect(x + w - 6, ruleY - 1, 6, 2); // and at the end of the rule
+    // Leader. On a box: from its corner to the near end of the spine. On a
+    // point: a line with an elbow to the near end of the rule.
+    ctx.globalAlpha *= 0.8;
+    ctx.beginPath();
+    if (c.mode === 'box') {
+      const sy = Math.abs(c.ay - y) < Math.abs(c.ay - (y + h)) ? y + 2 : y + h - 2;
+      ctx.moveTo(c.ax, c.ay);
+      ctx.lineTo(x + 1, sy);
+    } else {
+      const ex = Math.abs(c.ax - x) < Math.abs(c.ax - (x + w)) ? x + 1 : x + w;
+      ctx.moveTo(c.ax, c.ay);
+      ctx.lineTo(ex + (c.ax < ex ? -8 : 8), ruleY);
+      ctx.lineTo(ex, ruleY);
+    }
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(c.ax, c.ay, 1.5, 0, TAU);
+    ctx.fill();
+    ctx.globalAlpha /= 0.8;
+    ctx.shadowBlur = 0;
   }
 
   crosshair(x, y) {

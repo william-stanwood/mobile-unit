@@ -385,7 +385,7 @@ test('finding the lens patch: ?patchgrid labels the screen; ?hudat centres the p
   }
 });
 
-test('holographic style is the default; ?theme=unit and the STYLE button switch it', async () => {
+test('holographic style is the phone default; ?theme= and the STYLE button switch it', async () => {
   const app = await openApp();
   try {
     const holo = () => app.page.evaluate(() => [document.body.classList.contains('holo'), MU.tracker && document.querySelector('#style').textContent]);
@@ -395,10 +395,88 @@ test('holographic style is the default; ?theme=unit and the STYLE button switch 
     // Remembered on reload.
     await app.page.reload();
     assert.deepEqual(await holo(), [false, 'STYLE // MOBILE UNIT']);
-    await app.page.goto(app.page.url().replace('?debug', '?debug&theme=holo'));
+    // Then visor, then back round to holo.
+    await app.page.click('#style');
+    assert.deepEqual(await holo(), [false, 'STYLE // VISOR']);
+    assert.equal(await app.page.evaluate(() => document.body.classList.contains('visor')), true);
+    await app.page.click('#style');
+    assert.deepEqual(await holo(), [true, 'STYLE // HOLO']);
+    await app.page.goto(app.page.url().replace('?debug', '?debug&theme=unit'));
+    assert.deepEqual(await holo(), [false, 'STYLE // MOBILE UNIT']);
+    await app.page.goto(app.page.url().replace('theme=unit', 'theme=holo'));
     assert.deepEqual(await holo(), [true, 'STYLE // HOLO']);
     await app.engage();
     await app.page.waitForTimeout(800);
+    assert.deepEqual(app.errors, []);
+  } finally {
+    await app.close();
+  }
+});
+
+// Share of the canvas's solid pixels (alpha > 128) inside each card's rectangle.
+// A card drawn as a panel is ~1 (on glasses its fill is opaque black, which a
+// reflector shows as clear, but it is still a block); a visor card is only
+// type and lines.
+const cardCover = (page) => page.evaluate(() => {
+  const c = document.querySelector('#hud');
+  const h = MU.hud;
+  const k = h.dpr * h.scale;
+  const ctx = c.getContext('2d');
+  return h.lastCards.filter((x) => x.rows.length).map((x) => {
+    const d = ctx.getImageData(Math.round(h.R.x * h.dpr + x.x * k) + 3, Math.round(h.R.y * h.dpr + x.y * k) + 3, Math.round(x.w * k) - 6, Math.round(x.h * k) - 6).data;
+    let n = 0;
+    for (let i = 3; i < d.length; i += 4) if (d[i] > 128) n++; // not the faint glow
+    return n / (d.length / 4);
+  });
+});
+
+test('glasses (?hud) default to the visor style: no blocks, centre kept clear, chevrons point at cars', async () => {
+  const app = await openApp({ dets: [CAR, PEDESTRIAN], query: 'hud' });
+  try {
+    await app.engage();
+    await app.page.waitForFunction(() => MU.tracker.tracks.filter((t) => t.id != null).length >= 2);
+    await app.page.waitForFunction(() => MU.hud.lastVisor?.power === 1, null, { timeout: 5000 });
+    const r = await app.page.evaluate(() => ({
+      style: MU.hud.style,
+      visor: document.body.classList.contains('visor'),
+      button: document.querySelector('#style').textContent,
+      cards: MU.hud.lastCards.map((c) => ({ x: c.x, y: c.y, w: c.w, h: c.h })),
+      W: MU.hud.W,
+      H: MU.hud.H,
+      top: MU.hud.safeTop,
+      chevrons: MU.hud.lastVisor.chevrons,
+      // The rings draw themselves in over the first 1.4 s.
+      early: MU.hud.visorPower(MU.hud.t0 + 200),
+      topbarBg: getComputedStyle(document.querySelector('#topbar')).backgroundColor,
+    }));
+    assert.equal(r.style, 'visor');
+    assert.equal(r.visor, true);
+    assert.equal(r.button, 'STYLE // VISOR');
+    assert.equal(r.topbarBg, 'rgba(0, 0, 0, 0)', 'top bar has no background');
+    assert.ok(r.early > 0 && r.early < 0.6, `power-up ${r.early}`);
+    const cover = await cardCover(app.page);
+    assert.ok(cover.length >= 2, `${cover.length} cards`);
+    for (const f of cover) assert.ok(f < 0.45, `card is type and lines, not a block (${f.toFixed(2)} lit)`);
+    // Nothing over the centre: the middle of your view is for the world.
+    const cx = r.W / 2;
+    const cy = (r.top + r.H) / 2;
+    const meet = (a, b) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+    for (const c of r.cards) assert.ok(!meet(c, { x: cx - 30, y: cy - 30, w: 60, h: 60 }), 'card clear of the centre');
+    // The car (centre x 0.225) is left of the ring: its chevron points left.
+    assert.equal(r.chevrons.length, 1, JSON.stringify(r.chevrons));
+    assert.ok(Math.abs(r.chevrons[0].angle) > Math.PI / 2, `points left (${r.chevrons[0].angle})`);
+    assert.equal(r.chevrons[0].hot, false);
+    // A car closing in (what ?approach marks) turns its chevron hot.
+    await app.page.evaluate(() => { MU.tracker.tracks.find((t) => t.kind === 'veh').approaching = true; });
+    await app.page.waitForFunction(() => MU.hud.lastVisor.chevrons[0]?.hot === true);
+    // The holo style on glasses, for contrast: its cards are blocks.
+    await app.page.goto(app.page.url().replace('hud', 'hud&theme=holo'));
+    await app.engage();
+    await app.page.waitForFunction(() => MU.hud.lastCards?.some((c) => c.rows.length && c.born != null));
+    await app.page.waitForTimeout(300);
+    assert.equal(await app.page.evaluate(() => MU.hud.style), 'holo');
+    const block = await cardCover(app.page);
+    assert.ok(block.some((f) => f > 0.9), `holo cards are blocks (${block.map((f) => f.toFixed(2))})`);
     assert.deepEqual(app.errors, []);
   } finally {
     await app.close();

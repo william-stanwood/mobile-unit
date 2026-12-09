@@ -84,11 +84,116 @@ export function report(tracks, plates, hfov) {
   return `${counts}. Nearest: ${what}, ${where}${motion}`;
 }
 
+// ?voicepack=NAME: recorded clips instead of the device's synthesised voice
+// for every fixed phrase (callouts, approach warnings, camera and power
+// lines). The clips are made once, ahead of time, with
+// tools/make_voicepack.mjs (ElevenLabs text to speech) and kept in
+// voice/NAME/ beside the app. Playing them sends nothing anywhere: they are
+// files on the device, like the app's own code. Anything not in the pack (the
+// time, a status report) still uses the on-device voice.
+
+// The pack's lookup key for a line: lower case, words only.
+export const packKey = (text) => String(text).toLowerCase().replace(/[^a-z0-9 ]+/g, ' ').replace(/\s+/g, ' ').trim();
+
+// Every line a pack records: the fixed lines, then each callout and each
+// approach warning (main.js approachCheck) for each thing and side.
+export const PACK_LINES = [
+  'Mobile unit online', 'Voice on', 'Camera on', 'Camera off', 'Camera stalled',
+  'Camera covered', 'Camera clear', 'Power low', 'Detector in slow mode',
+  'Left ear', 'Right ear', 'Voice trained', 'All clear',
+];
+export function packPhrases() {
+  const out = [...PACK_LINES];
+  for (const what of new Set(Object.values(SPOKEN))) {
+    for (const where of ['left', 'right', 'ahead']) {
+      out.push(`${what}, ${where}`);
+      if (what !== 'pedestrian') out.push(`${what} approaching, ${where}`); // vehicles only
+    }
+  }
+  return out;
+}
+
+// How far a clip leans toward the side of the thing it is about: part way,
+// so the words stay clear in both ears.
+const PACK_PAN = 0.6;
+
 export class Voice {
   constructor(synth = globalThis.speechSynthesis) {
     this.synth = synth;
     this.on = false;
     this.last = new Map(); // key -> when it was last said
+    this.pack = null; // {name, clips: Map(packKey -> AudioBuffer)}
+    this.ac = null;
+    this.src = null; // the clip playing
+    this.busyUntil = 0;
+  }
+
+  // Load voice/NAME/manifest.json and decode its clips. Resolves to how many.
+  async loadPack(base) {
+    const res = await fetch(`${base}manifest.json`);
+    if (!res.ok) throw new Error(`no ${base}manifest.json`);
+    const m = await res.json();
+    const AC = globalThis.AudioContext || globalThis.webkitAudioContext;
+    if (!AC) throw new Error('no Web Audio');
+    this.ac ??= new AC();
+    const clips = new Map();
+    await Promise.all(Object.entries(m.clips || {}).map(async ([text, file]) => {
+      const r = await fetch(base + file);
+      if (r.ok) clips.set(packKey(text), await this.ac.decodeAudioData(await r.arrayBuffer()));
+    }));
+    if (!clips.size) throw new Error('no clips');
+    this.pack = { name: m.name || 'voice pack', clips };
+    return clips.size;
+  }
+
+  // Phones only play sound after a tap: call this from one.
+  prime() {
+    if (this.ac?.state === 'suspended') this.ac.resume().catch(() => {});
+  }
+
+  has(text) {
+    return !!this.pack?.clips.has(packKey(text));
+  }
+
+  // What the voice is called, for the VOICE ON toast.
+  get name() {
+    return this.pack ? this.pack.name : this.voice?.name || 'none';
+  }
+
+  get speaking() {
+    return !!this.synth?.speaking || performance.now() < this.busyUntil;
+  }
+
+  // Play the pack's clip for this line, leaning toward pan (-1 left .. 1
+  // right). Returns its length in ms, 0 if the pack has none.
+  clip(text, pan = 0) {
+    const buf = this.pack?.clips.get(packKey(text));
+    if (!buf) return 0;
+    this.prime();
+    this.stopClip();
+    const s = this.ac.createBufferSource();
+    s.buffer = buf;
+    const p = this.ac.createStereoPanner();
+    p.pan.value = Math.max(-1, Math.min(1, pan * PACK_PAN));
+    s.connect(p).connect(this.ac.destination);
+    s.onended = () => {
+      if (this.src === s) this.src = null;
+    };
+    s.start();
+    this.src = s;
+    this.busyUntil = performance.now() + buf.duration * 1000;
+    this.lastClip = { text: packKey(text), pan: p.pan.value }; // for tests
+    return buf.duration * 1000;
+  }
+
+  stopClip() {
+    try {
+      this.src?.stop();
+    } catch {
+      // already ended
+    }
+    this.src = null;
+    this.busyUntil = 0;
   }
 
   // The first on-device voice, in the page's language if there is one.
@@ -105,9 +210,15 @@ export class Voice {
   // browser never fires it). Waits for anything already being said. For the
   // voice-training prompts, which must not be recorded as the sample.
   async speakAndWait(text, maxMs = 6000) {
+    if (this.has(text)) {
+      for (let i = 0; i < 40 && this.speaking; i++) await new Promise((r) => setTimeout(r, 150));
+      const ms = this.clip(text);
+      await new Promise((r) => setTimeout(r, Math.min(maxMs, ms + 50)));
+      return true;
+    }
     const voice = this.voice;
     if (!this.synth || !voice) return false;
-    for (let i = 0; i < 40 && this.synth.speaking; i++) await new Promise((r) => setTimeout(r, 150));
+    for (let i = 0; i < 40 && this.speaking; i++) await new Promise((r) => setTimeout(r, 150));
     return new Promise((resolve) => {
       const u = new SpeechSynthesisUtterance(text);
       u.voice = voice;
@@ -125,14 +236,21 @@ export class Voice {
     });
   }
 
-  say(text, { key = text, gap = 8000, force = false } = {}) {
-    if (!this.synth || (!this.on && !force)) return false;
-    const voice = this.voice;
-    if (!voice) return false;
+  // pan: where the thing is (-1 left .. 1 right); only a recorded clip can
+  // lean that way, the browser's voice can't.
+  say(text, { key = text, gap = 8000, force = false, pan = 0 } = {}) {
+    if (!this.on && !force) return false;
+    const recorded = this.has(text);
+    const voice = recorded ? null : this.synth && this.voice;
+    if (!recorded && !voice) return false;
     const now = performance.now();
-    if (!force && (this.synth.speaking || now - (this.last.get(key) ?? -Infinity) < gap)) return false;
-    if (force) this.synth.cancel();
+    if (!force && (this.speaking || now - (this.last.get(key) ?? -Infinity) < gap)) return false;
+    if (force) {
+      this.synth?.cancel();
+      this.stopClip();
+    }
     this.last.set(key, now);
+    if (recorded) return this.clip(text, pan) > 0;
     const u = new SpeechSynthesisUtterance(text);
     u.voice = voice;
     u.lang = voice.lang;

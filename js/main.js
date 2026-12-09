@@ -31,6 +31,14 @@ const plates = new Plates();
 const voice = new Voice();
 voice.on = CONFIG.voice.callouts;
 const cue = CONFIG.voice.cue ? new Cue() : null;
+// ?voicepack=NAME: the recorded voice (js/voice.js). Lines it lacks, or all of
+// them if it doesn't load, use the device's own voice.
+if (CONFIG.voice.pack) {
+  voice
+    .loadPack(`voice/${CONFIG.voice.pack}/`)
+    .then((n) => log(`VOICE PACK // ${voice.pack.name.toUpperCase()} // ${n} CLIPS`, 'ok'))
+    .catch((e) => log(`VOICE PACK // ${CONFIG.voice.pack.toUpperCase()} NOT LOADED: ${String(e.message || e).toUpperCase()} // DEVICE VOICE`, 'bad'));
+}
 // Which speaker is which: asked for, or the ear rig's first start.
 const EARCHECK_KEY = 'mu-earcheck';
 const wantEarCheck = CONFIG.voice.earcheck || (CONFIG.rig === 'ear' && !localStorage.getItem(EARCHECK_KEY));
@@ -274,6 +282,7 @@ async function engage(open) {
     started = true;
     cue?.prime(); // while we hold the tap
     earCue?.prime();
+    voice.prime();
     voice.say('Mobile unit online', { force: !!voice.on }); // iOS only speaks after a first call from a tap
     // The ear check first, so its words don't land in a voice training.
     const checked = earCue ? earCheck() : null;
@@ -403,13 +412,16 @@ function setGlasses(on) {
 if (CONFIG.display.flip) document.body.classList.add(`flip-${CONFIG.display.flip}`);
 if (CONFIG.display.camflip) document.body.classList.add(`camflip-${CONFIG.display.camflip}`);
 
+const THEME_NAMES = { holo: 'HOLO', unit: 'MOBILE UNIT', visor: 'VISOR' };
 function setTheme(name, remember) {
   document.body.classList.toggle('holo', name === 'holo');
+  document.body.classList.toggle('visor', name === 'visor');
   hud.setStyle(name);
-  $('#style').textContent = `STYLE // ${name === 'holo' ? 'HOLO' : 'MOBILE UNIT'}`;
+  $('#style').textContent = `STYLE // ${THEME_NAMES[name]}`;
   if (remember) localStorage.setItem('mu-theme', name);
 }
-const toggleTheme = () => setTheme(hud.style === 'holo' ? 'unit' : 'holo', true);
+// The STYLE button goes holo -> mobile unit -> visor -> holo.
+const toggleTheme = () => setTheme({ holo: 'unit', unit: 'visor', visor: 'holo' }[hud.style], true);
 setTheme(CONFIG.display.theme, false);
 $('#style').addEventListener('click', toggleTheme);
 setGlasses(CONFIG.display.glasses);
@@ -871,14 +883,14 @@ function approachCheck() {
     const text = c.text.replace(', ', ' approaching, ');
     log(`APPROACHING // ${text.toUpperCase()} // ${t.ttc.toFixed(1)} S`, 'bad');
     toast(text.toUpperCase());
-    if (voice.on && voice.say(text, { key: `approach:${t.id}`, gap: 4000, force: true })) cue?.play(c.pan, c.kind);
+    if (voice.on && voice.say(text, { key: `approach:${t.id}`, gap: 4000, force: true, pan: c.pan })) cue?.play(c.pan, c.kind);
   }
 }
 
 function onConfirm(t) {
   if (t.kind === 'veh') panels.addRead(t, thumbnail(t.box));
   const c = callout(t);
-  if (c && voice.say(c.text, { key: c.key, gap: 6000 })) cue?.play(c.pan, c.kind);
+  if (c && voice.say(c.text, { key: c.key, gap: 6000, pan: c.pan })) cue?.play(c.pan, c.kind);
 }
 
 // ---------------------------------------------------------------- voice
@@ -887,7 +899,7 @@ function setVoice(on) {
   voice.on = on;
   localStorage.setItem('mu-voice', on ? '1' : '0');
   if (!on) return toast('VOICE OFF');
-  if (voice.say('Voice on', { force: true })) toast(`VOICE ON // ${voice.voice.name.toUpperCase()}`);
+  if (voice.say('Voice on', { force: true })) toast(`VOICE ON // ${voice.name.toUpperCase()}`);
   else {
     voice.on = false;
     toast('NO ON-DEVICE VOICE // STAYING SILENT');
@@ -1238,6 +1250,7 @@ function render(now) {
     det: detector && detInterval ? 1000 / detInterval : null,
     speed: sensors.speed != null ? sensors.speed * (metric ? 3.6 : 2.237) : null,
     speedUnit: metric ? 'KM/H' : 'MPH',
+    heading: sensors.heading,
   };
   if (!CONFIG.display.nodraw) hud.draw({ tracks: tracker.tracks, plates: plates.list, gauges, cues: visibleCues, centre, host, interval: detInterval, reproject, fov: videoFov() }, now, dt);
   requestAnimationFrame(render);

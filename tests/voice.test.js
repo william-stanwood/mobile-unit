@@ -668,3 +668,63 @@ test('?rig=ear, never trained: training starts by itself and its prompts are spo
     await app.close();
   }
 });
+
+// A short tone as a 16-bit mono WAV, standing in for a recorded clip.
+function wav(seconds, hz = 440) {
+  const rate = 22050;
+  const n = Math.round(seconds * rate);
+  const b = Buffer.alloc(44 + n * 2);
+  b.write('RIFF', 0); b.writeUInt32LE(36 + n * 2, 4); b.write('WAVE', 8);
+  b.write('fmt ', 12); b.writeUInt32LE(16, 16); b.writeUInt16LE(1, 20); b.writeUInt16LE(1, 22);
+  b.writeUInt32LE(rate, 24); b.writeUInt32LE(rate * 2, 28); b.writeUInt16LE(2, 32); b.writeUInt16LE(16, 34);
+  b.write('data', 36); b.writeUInt32LE(n * 2, 40);
+  for (let i = 0; i < n; i++) b.writeInt16LE(Math.round(8000 * Math.sin((2 * Math.PI * hz * i) / rate)), 44 + i * 2);
+  return b;
+}
+
+test('?voicepack: recorded clips say the fixed lines, leaning toward the car; other lines keep the device voice; the recorder lists every line', async () => {
+  const { packPhrases, packKey, callout } = await import('../js/voice.js');
+  const lines = packPhrases();
+  // Every callout and approach warning the app can make has a line.
+  for (const short of ['CAR', 'BUS', 'EMS', 'BIKE', 'PED']) {
+    for (const x of [0.05, 0.45, 0.85]) {
+      const c = callout({ kind: short === 'PED' ? 'ped' : 'veh', short, box: [x, 0.4, 0.1, 0.1] });
+      assert.ok(lines.includes(c.text), c.text);
+      if (short !== 'PED') assert.ok(lines.includes(c.text.replace(', ', ' approaching, ')), `${c.text} approaching`);
+    }
+  }
+  assert.ok(!lines.some((l) => /pedestrian approaching/.test(l)), 'approach warnings are for vehicles only');
+  assert.equal(new Set(lines.map(packKey)).size, lines.length, 'no two lines share a clip');
+  // The recorder's dry run lists the same lines and sends nothing.
+  const dry = require('node:child_process').execFileSync(process.execPath, [path.join(__dirname, '..', 'tools', 'make_voicepack.mjs'), '--dry-run']).toString();
+  assert.match(dry, new RegExp(`^${lines.length} lines`, 'm'));
+  assert.match(dry, /^car-left\.mp3\tcar, left$/m);
+
+  const pack = { name: 'Test Butler', clips: { 'car, left': 'car-left.wav', 'Camera on': 'camera-on.wav' } };
+  const routes = [['**/voice/**', (route) => {
+    const url = route.request().url();
+    if (!url.includes('/voice/test/')) return route.fulfill({ status: 404, body: '' });
+    if (url.endsWith('manifest.json')) return route.fulfill({ contentType: 'application/json', body: JSON.stringify(pack) });
+    return route.fulfill({ contentType: 'audio/wav', body: wav(0.3) });
+  }]];
+  const app = await openApp({ dets: [CAR], query: 'voice&voicepack=test', init: stubSpeech, routes });
+  try {
+    await app.page.waitForFunction(() => /VOICE PACK \/\/ TEST BUTLER \/\/ 2 CLIPS/.test(document.querySelector('#boot-log').textContent));
+    await app.engage();
+    await app.page.waitForFunction(() => MU.voice.lastClip?.text === 'car left');
+    const r = await app.page.evaluate(() => ({ clip: MU.voice.lastClip, spoken: SPOKEN.map((u) => u.text) }));
+    // The car is left of centre: the voice leans into the left ear.
+    assert.ok(r.clip.pan < -0.3, `pan ${r.clip.pan}`);
+    assert.ok(!r.spoken.includes('car, left'), 'not also said by the device voice');
+    assert.ok(r.spoken.includes('Mobile unit online'), 'a line the pack lacks uses the device voice');
+    // A pack that isn't there: says so, and the device voice says everything.
+    await app.page.goto(app.page.url().replace('voicepack=test', 'voicepack=gone'));
+    await app.page.waitForFunction(() => /VOICE PACK \/\/ GONE NOT LOADED.*DEVICE VOICE/.test(document.querySelector('#boot-log').textContent));
+    await app.engage();
+    await app.page.waitForFunction(() => SPOKEN.some((u) => u.text === 'car, left'));
+    assert.equal(await app.page.evaluate(() => MU.voice.lastClip), undefined);
+    assert.deepEqual(app.errors.filter((e) => !/404/.test(e)), []);
+  } finally {
+    await app.close();
+  }
+});

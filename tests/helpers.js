@@ -174,6 +174,9 @@ async function openApp(options = {}) {
   await router.route('https://storage.googleapis.com/**', (route) => route.abort());
   await router.route('https://api.open-meteo.com/**', (route) => route.abort());
 
+  // routes: [[pattern, handler], ...] extra page routes, e.g. a test voice pack.
+  for (const [pattern, handler] of options.routes || []) await page.route(pattern, handler);
+
   const query = ['debug', options.yolo ? '' : 'model=coco', options.query].filter(Boolean).join('&');
   await page.goto(`http://localhost:${server.address().port}/?${query}`);
 
