@@ -32,10 +32,12 @@ function median(list) {
 // tau = h / (dh/dt), the inverse of the rate of expansion (Lee 1976,
 // Perception 5:437-459, doi:10.1068/p050437). Fitted as the least-squares
 // slope of ln(height) over the last LOOM_MS, so one jumpy box doesn't count.
+// Three boxes over at least 0.9 s are enough, so it works at the Pi's 2-3
+// detection passes a second, not only at a phone's 10+.
 // hist: [[ms, height], ...]. Infinity: not enough history, or not growing.
-export const LOOM_MS = 1200;
+export const LOOM_MS = 1500;
 export function timeToContact(hist) {
-  if (hist.length < 4 || hist.at(-1)[0] - hist[0][0] < LOOM_MS * 0.6) return Infinity;
+  if (hist.length < 3 || hist.at(-1)[0] - hist[0][0] < LOOM_MS * 0.6) return Infinity;
   const pts = hist.map(([ms, h]) => [ms / 1000, Math.log(Math.max(1e-4, h))]);
   const mt = pts.reduce((a, p) => a + p[0], 0) / pts.length;
   const mh = pts.reduce((a, p) => a + p[1], 0) / pts.length;

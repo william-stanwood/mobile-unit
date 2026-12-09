@@ -235,6 +235,9 @@ test('looming: time to contact from how fast a box grows (Lee 1976)', async () =
   assert.equal(timeToContact(grow(0)), Infinity, 'steady');
   assert.equal(timeToContact(grow(-0.3)), Infinity, 'going away');
   assert.equal(timeToContact(grow(0.5).slice(0, 3)), Infinity, 'too little history');
+  // The Pi's rate: three boxes, half a second apart.
+  const pi = [0, 500, 1000].map((ms) => [ms, 0.1 * Math.exp(0.5 * ms / 1000)]);
+  assert.ok(Math.abs(timeToContact(pi) - 2) < 0.01, '2 passes a second is enough');
 });
 
 // Grows the stub car about its centre at `rate` per second for `ms`.
@@ -249,9 +252,10 @@ function loom(rate, ms) {
   }, 50);
 }
 
-test('?approach: a car whose box grows fast is called out once as approaching; a still car, or no ?approach, is not', async () => {
+test('?approach: a car whose box grows fast is called out once as approaching, at a phone\'s or a Pi\'s detection rate; a still car, a slow one, or no ?approach, is not', async () => {
   const still = { class: 'car', score: 0.88, box: [0.05, 0.35, 0.12, 0.08] };
-  for (const query of ['voice&approach', 'voice']) {
+  // detfps=2: the Pi's detection rate, too.
+  for (const query of ['voice&approach', 'voice&approach&detfps=2', 'voice']) {
     const app = await openApp({ dets: [still], query, init: stubSpeech });
     try {
       await app.engage();
