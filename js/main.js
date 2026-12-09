@@ -164,6 +164,27 @@ const CAM_RETRY_MS = 3000;
 let camDown = false; // the camera went away while live: detection pauses
 let camFaulted = false; // autostart couldn't open it yet
 
+// The puck's power bank sagging: a Pi 5 resets soon after, and with no screen
+// nothing else would warn you. The native helper reads the Pi's under-voltage
+// flag (tools/native_detect.py, GET /detect); checked now and every 15 s,
+// spoken on the change and again at most every 5 minutes while it lasts.
+const POWER_POLL_MS = 15000;
+let powerLow = false;
+function watchPower() {
+  const check = async () => {
+    const info = await fetch('detect', { cache: 'no-store' }).then((r) => (r.ok ? r.json() : null)).catch(() => null);
+    const low = !!info?.power?.undervolt;
+    if (low && !powerLow) {
+      log('POWER LOW // UNDER-VOLTAGE: CHECK THE BATTERY AND CABLE', 'bad');
+      toast('POWER LOW');
+    } else if (!low && powerLow) log('POWER OK', 'ok');
+    powerLow = low;
+    if (low && voice.on) voice.say('Power low', { key: 'power', gap: 300000, force: true });
+  };
+  check();
+  setInterval(check, POWER_POLL_MS);
+}
+
 // Says text once the current speech has finished (gives up after 15 s), so a
 // status line doesn't cut off "Mobile unit online". Only with callouts on.
 async function sayWhenQuiet(text) {
@@ -287,6 +308,7 @@ async function engage(open) {
   // ?native asked for, helper not running: the in-browser detector is several
   // times slower. The screen says so; with no screen, so do the speakers.
   if (nativeMissing) sayWhenQuiet('Detector in slow mode');
+  if (detector?.backend === 'NATIVE') watchPower();
   await testing; // a self-test still timing the detector
 
   document.body.classList.add('live');

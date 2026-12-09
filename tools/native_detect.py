@@ -19,11 +19,16 @@ nothing: each frame is dropped as soon as the answer is sent.
 
 Needs: numpy and onnxruntime (pip, or a venv on Raspberry Pi OS:
 puck/setup.sh in the glasses repo does it).
+
+GET /detect also reports the Pi's power ("power": under-voltage now and
+since boot, from `vcgencmd get_throttled`), so a page with no screen can say
+"Power low" before a sagging power bank resets the Pi. null off a Pi.
 """
 
 import argparse
 import json
 import os
+import subprocess
 import sys
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
@@ -36,7 +41,19 @@ ROOT = Path(__file__).resolve().parent.parent
 SIZES = (320, 416)  # the two exported models in models/
 
 
-def make_handler(threads, stall_timeout=5.0):
+def read_power(cmd="vcgencmd"):
+    """The Pi firmware's throttle flags: bit 0 under-voltage now, bit 2
+    throttled now, bit 16 under-voltage since boot (Raspberry Pi
+    documentation, "get_throttled"). None where there is no vcgencmd."""
+    try:
+        out = subprocess.run([cmd, "get_throttled"], capture_output=True, text=True, timeout=1).stdout
+        bits = int(out.strip().split("=", 1)[1], 16)
+    except (OSError, subprocess.SubprocessError, IndexError, ValueError):
+        return None
+    return {"undervolt": bool(bits & 0x1), "throttled": bool(bits & 0x4), "undervolt_since_boot": bool(bits & 0x10000)}
+
+
+def make_handler(threads, stall_timeout=5.0, power_cmd="vcgencmd"):
     sessions = {}
 
     def session(size):
@@ -65,7 +82,7 @@ def make_handler(threads, stall_timeout=5.0):
         def do_GET(self):
             if urlparse(self.path).path != "/detect":
                 return self.send(404, b"{}")
-            info = {"ok": True, "runtime": f"onnxruntime {ort.__version__}", "threads": threads}
+            info = {"ok": True, "runtime": f"onnxruntime {ort.__version__}", "threads": threads, "power": read_power(power_cmd)}
             self.send(200, json.dumps(info).encode())
 
         def do_POST(self):
@@ -120,8 +137,9 @@ def main(argv=None):
     p.add_argument("--port", type=int, default=8081)
     p.add_argument("--threads", type=int, default=min(4, os.cpu_count() or 1))
     p.add_argument("--timeout", type=float, default=5.0, help="seconds to wait for a stalled upload")
+    p.add_argument("--power-cmd", default="vcgencmd", help="what reads the Pi's throttle flags (tests pass a stand-in)")
     a = p.parse_args(argv)
-    server = HTTPServer(("127.0.0.1", a.port), make_handler(a.threads, a.timeout))
+    server = HTTPServer(("127.0.0.1", a.port), make_handler(a.threads, a.timeout, a.power_cmd))
     print(f"Native detector on 127.0.0.1:{server.server_address[1]} ({a.threads} threads)", flush=True)
     try:
         server.serve_forever()

@@ -6,7 +6,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { openApp } = require('./helpers');
+const { openApp, hasNativePy, startNative } = require('./helpers');
 
 const CAR = { class: 'car', score: 0.88, box: [0.05, 0.45, 0.35, 0.15] };
 
@@ -283,6 +283,34 @@ test('?approach: a car whose box grows fast is called out once as approaching, a
       await app.close();
     }
   }
+});
+
+test('?native on a Pi whose power sags: "Power low" is spoken (the helper reads the under-voltage flag); nothing when the flags are clear', { skip: !hasNativePy && 'needs python3 with numpy + onnxruntime' }, async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mu-power-'));
+  const vcgencmd = path.join(dir, 'vcgencmd');
+  // 0x50005: under-voltage and throttled now, and since boot. 0x0: all clear.
+  for (const [flags, low] of [['0x50005', true], ['0x0', false]]) {
+    fs.writeFileSync(vcgencmd, `#!/bin/sh\necho throttled=${flags}\n`, { mode: 0o755 });
+    const native = await startNative(['--power-cmd', vcgencmd]);
+    const app = await openApp({ yolo: 'real', query: 'nogpu&native&voice', isolate: true, native: native.port, init: stubSpeech });
+    try {
+      await app.engage();
+      await app.page.waitForSelector('body.live', { timeout: 90000 });
+      if (low) {
+        await app.page.waitForFunction(() => SPOKEN.some((u) => u.text === 'Power low'), null, { timeout: 10000 });
+        assert.match(await app.page.textContent('#boot-log'), /POWER LOW \/\/ UNDER-VOLTAGE/);
+      } else {
+        await app.page.waitForTimeout(2000);
+        assert.ok(!(await app.page.evaluate(() => SPOKEN.some((u) => u.text === 'Power low'))));
+        assert.doesNotMatch(await app.page.textContent('#boot-log'), /POWER LOW/);
+      }
+      assert.deepEqual(app.errors, []);
+    } finally {
+      await app.close();
+      native.stop();
+    }
+  }
+  fs.rmSync(dir, { recursive: true });
 });
 
 test('?rig=ear: camera off at start, then on, then pulled and back: each is spoken, nothing seen while it is off', async () => {
