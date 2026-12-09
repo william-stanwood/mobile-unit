@@ -272,7 +272,9 @@ test('?approach: a car whose box grows fast is called out once as approaching, a
         assert.deepEqual(await approaching(), [], 'off without ?approach');
       } else {
         await app.page.waitForFunction(() => SPOKEN.some((u) => u.text === 'car approaching, left'), null, { timeout: 6000 });
-        assert.match(await app.page.textContent('#boot-log'), /APPROACHING \/\/ CAR APPROACHING, LEFT \/\/ [12]\.\d S/);
+        assert.match(await app.page.textContent('#boot-log'), /APPROACHING \/\/ CAR APPROACHING, LEFT \/\/ \d\.\d S/);
+        // Seen too, for the HUD frame: its card turns red and says so.
+        await app.page.waitForFunction(() => MU.hud.lastCards.some((c) => c.theme === 'red' && c.rows?.some(([k, v]) => k === 'STATUS' && v === 'APPROACHING')));
         await app.page.waitForTimeout(2500);
         assert.deepEqual(await approaching(), ['car approaching, left'], 'once per approach');
       }

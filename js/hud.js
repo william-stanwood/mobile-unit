@@ -788,7 +788,7 @@ export class Hud {
 // The one status word a panel-layout line adds after the title.
 function panelExtra(t, card) {
   if (t.id == null) return card.rows[0]?.[1] || '';
-  if (t.kind === 'veh') return `${t.moving ? `MOVING ${t.vx >= 0 ? '→' : '←'}` : 'PARKED'} · PLATE MASKED`;
+  if (t.kind === 'veh') return `${t.approaching ? 'APPROACHING' : t.moving ? `MOVING ${t.vx >= 0 ? '→' : '←'}` : 'PARKED'} · PLATE MASKED`;
   if (t.kind === 'ped') return t.moving ? 'WALKING' : 'STATIONARY';
   return '';
 }
@@ -796,7 +796,8 @@ function panelExtra(t, card) {
 // What a tracked object's label card says.
 function describeTrack(t, host, now) {
   const level = t.score > 0.75 ? 'HIGH' : t.score > 0.55 ? 'MED' : 'LOW';
-  const status = t.moving ? `MOVING ${t.vx >= 0 ? '→' : '←'}` : 'PARKED';
+  // ?approach (main.js approachCheck) marks a vehicle closing fast.
+  const status = t.approaching ? 'APPROACHING' : t.moving ? `MOVING ${t.vx >= 0 ? '→' : '←'}` : 'PARKED';
 
   if (t.id == null) {
     const n = 6;
@@ -812,7 +813,7 @@ function describeTrack(t, host, now) {
   switch (t.kind) {
     case 'veh':
       return {
-        theme: 'white',
+        theme: t.approaching ? 'red' : 'white',
         title: `VEH ${pad3(t.id)} // ${t.short}`,
         rows: [
           ['MAKE', 'UNRESOLVED'],
